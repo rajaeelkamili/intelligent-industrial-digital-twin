@@ -19,6 +19,10 @@ from backend.ml.uncertainty import conformal_interval
 from backend.sensor_health import SensorHealthMonitor
 from backend.replay import ReplayController
 from backend.model_registry import register_model, list_models
+from backend.drift import DriftMonitor
+from backend.iot.mqtt_ingestion import start_ingestion
+from backend.audit import log, recent
+from backend.evaluation import classification_metrics, regression_metrics
 from backend.datasets.cmapss import load_cmapss, evaluate_rul
 from backend.services.recommender import generate_recommendations
 
@@ -31,6 +35,7 @@ predictions: Dict[str, dict] = {}
 diagnoses: Dict[str, list] = {}
 sensor_health = SensorHealthMonitor()
 replay = ReplayController(history)
+drift = DriftMonitor()
 clients: List[WebSocket] = []
 alerts: deque = deque(maxlen=100)
 start_time = time.time()
@@ -90,7 +95,12 @@ async def loop():
                      "message": f"{e}: failure prob {(pred['failure_probability']*100):.1f}%, anomaly score {pred['anomaly_score']}"}
                 alerts.appendleft(a)
                 new_alerts.append(a)
-        payload = {"type": "tick", "data": snapshot, "ts": time.time(), "alerts": new_alerts}
+        # drift check
+        feats = [[r.get("temperature", 0), r.get("vibration", 0), r.get("pressure", 0), r.get("energy", 0)] for r in [latest[e] for e in EQUIPMENT]]
+        drift_result = drift.check(feats)
+        if drift_result["status"] in ("warning", "drift"):
+            log("system", "drift_detected", "plant", drift_result)
+        payload = {"type": "tick", "data": snapshot, "ts": time.time(), "alerts": new_alerts, "drift": drift_result}
         await broadcast(payload)
         await asyncio.sleep(1.0)
 
@@ -101,6 +111,30 @@ async def lifespan(app: FastAPI):
     register_model("anomaly_iforest", "1.0", "production", {"type": "isolation_forest"})
     register_model("failure_ensemble", "1.0", "production", {"rf": True, "xgb": models.capabilities()["xgboost"]})
     register_model("rul_linear", "1.0", "staging", {})
+    # drift baseline from normal features
+    import numpy as np
+    base = np.array([[65, 2.5, 5.0, 22]] * 100)
+    drift.set_baseline(base)
+
+    def _on_reading(payload):
+        try:
+            aid = payload.get("asset_id")
+            if aid in history:
+                r = {
+                    "equipment_id": aid,
+                    "temperature": payload.get("temperature"),
+                    "vibration": payload.get("vibration"),
+                    "pressure": payload.get("pressure"),
+                    "energy": payload.get("energy"),
+                    "timestamp": payload.get("timestamp", time.time()),
+                }
+                history[aid].append(r)
+                latest[aid] = r
+                predictions[aid] = compute_predictions(r)
+        except Exception:
+            pass
+
+    start_ingestion(_on_reading)
     # seed history
     for _ in range(30):
         t = gen.tick()
@@ -271,6 +305,33 @@ def cmapss_run(path: str):
         return {"rows": len(df), "metrics": metrics, "note": "Baseline (identity*0.95). Replace with trained model."}
     except Exception as e:
         return {"error": str(e)}
+
+@app.get("/api/drift")
+def get_drift():
+    feats = [[latest[e].get("temperature", 0), latest[e].get("vibration", 0), latest[e].get("pressure", 0), latest[e].get("energy", 0)] for e in EQUIPMENT if latest.get(e)]
+    return drift.check(feats)
+
+
+@app.get("/api/audit")
+def get_audit(limit: int = 50):
+    return recent(limit)
+
+
+@app.post("/api/audit/log")
+def audit_log(actor: str, action: str, target: str):
+    log(actor, action, target, {})
+    return {"status": "logged"}
+
+
+@app.get("/api/evaluation/demo")
+def eval_demo():
+    # demo metrics on synthetic labels
+    y_true = [1, 0, 1, 0, 1, 0, 1, 0]
+    y_pred = [1, 0, 1, 1, 1, 0, 0, 0]
+    cm = classification_metrics(y_true, y_pred)
+    rm = regression_metrics([10, 20, 30], [12, 18, 28])
+    return {"classification": cm, "regression": rm}
+
 
 @app.post("/api/reset")
 def reset():

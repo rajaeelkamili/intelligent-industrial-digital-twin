@@ -300,6 +300,11 @@ function connect() {
       const alerts = EQUIP.filter((n) => latest[n]?.prediction?.is_anomaly || (latest[n]?.prediction?.failure_probability ?? 0) > 0.5).length;
       alertCountEl.textContent = `${alerts} ALERTS`;
       if (alerts > 0) alertCountEl.classList.add("warn"); else alertCountEl.classList.remove("warn");
+      if (msg.data && msg.drift) {
+        const dp = document.getElementById("driftPill");
+        dp.textContent = `DRIFT ${msg.drift.status.toUpperCase()} (${msg.drift.psi})`;
+        dp.style.color = msg.drift.status === "ok" ? "var(--ok)" : (msg.drift.status === "warning" ? "var(--warn)" : "var(--danger)");
+      }
       refreshRecs();
     }
   };
