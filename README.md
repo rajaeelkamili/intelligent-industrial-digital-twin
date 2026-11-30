@@ -1,4 +1,4 @@
-# 03. Intelligent Industrial Digital Twin
+# NEXUS — Intelligent Industrial Digital Twin Platform
 
 Industrial AI · IoT · Applied Machine Learning
 
@@ -34,6 +34,10 @@ The platform connects the physical and digital environments to enable data-drive
 ## Expected outcome
 
 A smart industrial monitoring and decision-support platform combining Digital Twin technology, IoT, predictive maintenance, and machine learning to improve equipment reliability and operational efficiency.
+
+## Engineering Documentation
+
+See `docs/` for feasibility study, architecture blueprint, telemetry schema, modeling/evaluation plan, phased implementation plan, and data strategy.
 
 ## Setup
 
