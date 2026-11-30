@@ -186,6 +186,7 @@ function renderPreds() {
       <div class="row"><span>FAILURE PROB</span><b>${fp}%</b></div>
       <div class="bar"><div style="width:${fp}%"></div></div>
       <div class="row"><span>RUL</span><b>${p.remaining_useful_life_hours} h</b></div>
+      <div class="row"><span>RUL 90% CI</span><b>[${p.rul_interval ? p.rul_interval[0] : "-"}, ${p.rul_interval ? p.rul_interval[1] : "-"}]</b></div>
       <div class="row"><span>ANOMALY SCORE</span><b>${p.anomaly_score}</b></div>
       <span class="tag ${cls}">${label}</span>
     </div>`;
@@ -198,6 +199,35 @@ function renderPreds() {
     if (!r) return;
     // fetch via REST is async; instead derive locally minimal
   });
+}
+
+function renderDiag() {
+  const el = document.getElementById("diag");
+  el.innerHTML = EQUIP.map((name) => {
+    const d = latest[name]?.diagnosis;
+    if (!d || !d.length) return "";
+    const top = d[0];
+    return `<div class="pred">
+      <div class="name" style="color:${cssColor(COLORS[name])}">${name}</div>
+      <div class="row"><span>MODE</span><b>${top.failure_mode}</b></div>
+      <div class="row"><span>CONF</span><b>${(top.confidence*100).toFixed(0)}%</b></div>
+      <div class="row"><span>SUPPORT</span><b>${top.supporting_signals.join(", ") || "-"}</b></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">${top.inspection}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderSensorHealth() {
+  const el = document.getElementById("shealth");
+  let html = "";
+  EQUIP.forEach((name) => {
+    const sh = latest[name]?.sensor_health;
+    if (!sh) return;
+    const bad = Object.entries(sh).filter(([, v]) => v !== "good");
+    if (!bad.length) return;
+    html += `<div class="alert-row"><b style="color:${cssColor(COLORS[name])}">${name}</b>: ${bad.map(([k, v]) => `${k}=${v}`).join(", ")}</div>`;
+  });
+  el.innerHTML = html || "All sensors healthy.";
 }
 
 async function refreshRecs() {
@@ -263,6 +293,8 @@ function connect() {
       });
       renderVitals();
       renderPreds();
+      renderDiag();
+      renderSensorHealth();
       drawEnergy();
       // alerts
       const alerts = EQUIP.filter((n) => latest[n]?.prediction?.is_anomaly || (latest[n]?.prediction?.failure_probability ?? 0) > 0.5).length;
@@ -307,6 +339,26 @@ document.getElementById("runSim").addEventListener("click", async () => {
     (r.recommendations || []).forEach((rec) => { html += `&nbsp;&nbsp;→ ${rec}<br>`; });
   });
   document.getElementById("simout").innerHTML = html;
+});
+
+// replay asset options
+const replayAsset = document.getElementById("replayAsset");
+EQUIP.forEach((e) => { const o = document.createElement("option"); o.value = e; o.textContent = e; replayAsset.appendChild(o); });
+
+document.getElementById("replayLoad").addEventListener("click", async () => {
+  await fetch(`/api/replay/load/${replayAsset.value}`, { method: "POST" });
+  document.getElementById("replayProgress").textContent = "Loaded.";
+});
+document.getElementById("replayStep").addEventListener("click", async () => {
+  const res = await fetch("/api/replay/step", { method: "POST" });
+  const data = await res.json();
+  if (data.done) { document.getElementById("replayProgress").textContent = "End of replay."; return; }
+  document.getElementById("replayProgress").textContent = `cursor ${data.progress.cursor}/${data.progress.total}`;
+  toast(`Replay: ${data.reading.equipment_id} T=${data.reading.temperature}`, true);
+});
+document.getElementById("replayReset").addEventListener("click", async () => {
+  await fetch("/api/replay/reset", { method: "POST" });
+  document.getElementById("replayProgress").textContent = "Reset.";
 });
 
 document.getElementById("resetBtn").addEventListener("click", async () => {

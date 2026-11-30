@@ -39,6 +39,10 @@
     <aside class="panel right">
       <h3>PREDICTIONS</h3>
       <div id="preds"></div>
+      <h3 style="margin-top:16px">FAULT DIAGNOSIS</h3>
+      <div id="diag"></div>
+      <h3 style="margin-top:16px">SENSOR HEALTH</h3>
+      <div id="shealth"></div>
       <h3 style="margin-top:16px">RECOMMENDATIONS</h3>
       <div id="recs"></div>
       <h3 style="margin-top:16px">MAINTENANCE PRIORITY</h3>
@@ -64,6 +68,14 @@
         <button id="resetBtn">RESET PLANT</button>
       </div>
       <div class="simout" id="simout">Run a simulation to see projected impact.</div>
+      <div class="controls" style="grid-column:1/-1">
+        <h3>HISTORICAL REPLAY</h3>
+        <label>Asset <select id="replayAsset"></select></label>
+        <button id="replayLoad">LOAD</button>
+        <button id="replayStep">STEP</button>
+        <button id="replayReset">RESET</button>
+        <span id="replayProgress" style="font-size:11px;color:var(--muted)"></span>
+      </div>
     </section>
 
     <div id="toasts"></div>

@@ -14,6 +14,12 @@ from typing import List, Optional, Dict
 from backend.config import API_HOST, API_PORT
 from backend.data.generator import TelemetryGenerator, EQUIPMENT
 from backend.ml.models import ModelManager
+from backend.ml.fault_diagnosis import diagnose
+from backend.ml.uncertainty import conformal_interval
+from backend.sensor_health import SensorHealthMonitor
+from backend.replay import ReplayController
+from backend.model_registry import register_model, list_models
+from backend.datasets.cmapss import load_cmapss, evaluate_rul
 from backend.services.recommender import generate_recommendations
 
 # ---------- state ----------
@@ -22,6 +28,9 @@ models = ModelManager()
 history: Dict[str, deque] = {e: deque(maxlen=300) for e in EQUIPMENT}
 latest: Dict[str, dict] = {}
 predictions: Dict[str, dict] = {}
+diagnoses: Dict[str, list] = {}
+sensor_health = SensorHealthMonitor()
+replay = ReplayController(history)
 clients: List[WebSocket] = []
 alerts: deque = deque(maxlen=100)
 start_time = time.time()
@@ -35,15 +44,18 @@ SCENARIOS = {
 
 
 def compute_predictions(reading):
-    is_anom, score = models.anomaly_score(reading)
+    is_anom, score, ae_err = models.anomaly_score(reading)
     fp = models.failure_probability(reading)
     rul = models.rul(reading.get("degradation", 0.0))
+    lo, hi = conformal_interval(rul, models.rul_residuals)
     return {
         "equipment_id": reading["equipment_id"],
         "is_anomaly": is_anom,
         "anomaly_score": score,
+        "autoencoder_error": ae_err,
         "failure_probability": round(fp, 4),
         "remaining_useful_life_hours": round(rul, 1),
+        "rul_interval": [round(lo, 1), round(hi, 1)],
         "degradation": reading.get("degradation", 0.0),
     }
 
@@ -67,9 +79,12 @@ async def loop():
         for e, r in tick.items():
             history[e].append(r)
             latest[e] = r
+            sensor_health.update(e, {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")})
             pred = compute_predictions(r)
             predictions[e] = pred
-            snapshot[e] = {"reading": r, "prediction": pred}
+            diag = diagnose({"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")}, pred)
+            diagnoses[e] = diag
+            snapshot[e] = {"reading": r, "prediction": pred, "diagnosis": diag, "sensor_health": sensor_health.assess(e, {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")})}
             if pred["is_anomaly"] or pred["failure_probability"] > 0.6:
                 a = {"ts": time.time(), "equipment_id": e, "type": "ANOMALY" if pred["is_anomaly"] else "HIGH_RISK",
                      "message": f"{e}: failure prob {(pred['failure_probability']*100):.1f}%, anomaly score {pred['anomaly_score']}"}
@@ -83,6 +98,9 @@ async def loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     models.train()
+    register_model("anomaly_iforest", "1.0", "production", {"type": "isolation_forest"})
+    register_model("failure_ensemble", "1.0", "production", {"rf": True, "xgb": models.capabilities()["xgboost"]})
+    register_model("rul_linear", "1.0", "staging", {})
     # seed history
     for _ in range(30):
         t = gen.tick()
@@ -186,6 +204,73 @@ def simulate(req: SimRequest):
         results[e] = {"reading": r, "prediction": pred, "recommendations": recs}
     return results
 
+
+@app.get("/api/diagnosis/{equipment_id}")
+def get_diagnosis(equipment_id: str):
+    return diagnoses.get(equipment_id, [])
+
+
+@app.get("/api/sensor-health/{equipment_id}")
+def get_sensor_health(equipment_id: str):
+    r = latest.get(equipment_id, {})
+    signals = {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")}
+    return sensor_health.assess(equipment_id, signals)
+
+
+@app.get("/api/capabilities")
+def capabilities():
+    return models.capabilities()
+
+
+@app.post("/api/replay/load/{equipment_id}")
+def replay_load(equipment_id: str):
+    replay.load(equipment_id)
+    return replay.progress()
+
+
+@app.post("/api/replay/step")
+def replay_step():
+    r = replay.step()
+    if r is None:
+        return {"done": True}
+    pred = compute_predictions(r)
+    return {"reading": r, "prediction": pred, "progress": replay.progress()}
+
+
+@app.post("/api/replay/reset")
+def replay_reset():
+    replay.reset()
+    return replay.progress()
+
+
+@app.get("/api/model-registry")
+def get_registry():
+    return list_models()
+
+
+@app.post("/api/model-registry/register")
+def register(name: str, version: str, stage: str = "staging"):
+    register_model(name, version, stage, {})
+    return {"status": "registered"}
+
+
+@app.get("/api/evaluation/cmapss")
+def cmapss_info():
+    return {"status": "requires local dataset", "expected_columns": 26, "note": "Place train_FD001.txt and call /api/evaluation/cmapss/run?path=..."}
+
+
+@app.get("/api/evaluation/cmapss/run")
+def cmapss_run(path: str):
+    try:
+        df = load_cmapss(path)
+        # simple baseline: predict RUL = cycle-based linear from last cycle
+        # For demo, use a trivial model: rul_pred = rul (identity) placeholder baseline
+        y_true = df["rul"].values
+        y_pred = df["rul"].values * 0.95
+        metrics = evaluate_rul(y_true, y_pred)
+        return {"rows": len(df), "metrics": metrics, "note": "Baseline (identity*0.95). Replace with trained model."}
+    except Exception as e:
+        return {"error": str(e)}
 
 @app.post("/api/reset")
 def reset():
