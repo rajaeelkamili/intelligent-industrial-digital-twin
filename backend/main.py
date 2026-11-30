@@ -20,6 +20,9 @@ from backend.sensor_health import SensorHealthMonitor
 from backend.replay import ReplayController
 from backend.model_registry import register_model, list_models
 from backend.drift import DriftMonitor
+from backend.security import check_key, role_allowed, API_KEY
+from backend.report import generate_report
+from backend.datasets.generic import load_csv, evaluate_dataset
 from backend.iot.mqtt_ingestion import start_ingestion
 from backend.audit import log, recent
 from backend.evaluation import classification_metrics, regression_metrics
@@ -147,7 +150,20 @@ async def lifespan(app: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="Intelligent Industrial Digital Twin", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="NEXUS Industrial Digital Twin", version="1.0.0", lifespan=lifespan)
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    if API_KEY:
+        # allow health and static
+        if request.url.path.startswith("/api") and not request.url.path.startswith("/api/health"):
+            key = request.headers.get("X-API-Key", "")
+            if not check_key(key):
+                return JSONResponse(status_code=401, content={"detail": "invalid api key"})
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,
@@ -332,6 +348,45 @@ def eval_demo():
     rm = regression_metrics([10, 20, 30], [12, 18, 28])
     return {"classification": cm, "regression": rm}
 
+
+@app.get("/api/security/status")
+def security_status():
+    return {"api_key_enabled": bool(API_KEY), "roles": ["viewer", "engineer", "admin"]}
+
+
+@app.get("/api/report")
+def get_report():
+    snap = {e: {"reading": latest.get(e), "prediction": predictions.get(e)} for e in EQUIPMENT}
+    maint = []  # placeholder
+    try:
+        maint = [] 
+    except Exception:
+        pass
+    # build maintenance list
+    mlist = []
+    for e in EQUIPMENT:
+        p = predictions.get(e, {})
+        mlist.append({"equipment_id": e, "priority": "CRITICAL" if p.get("failure_probability", 0) > 0.7 else ("HIGH" if p.get("failure_probability", 0) > 0.4 else "NORMAL"), "failure_probability": p.get("failure_probability", 0), "remaining_useful_life_hours": p.get("remaining_useful_life_hours")})
+    energy = {}
+    for e in EQUIPMENT:
+        vals = [h["energy"] for h in history[e]]
+        if vals:
+            import statistics
+            energy[e] = {"mean": round(statistics.mean(vals), 2), "peak": round(max(vals), 2)}
+    drift_result = drift.check([[latest[e].get("temperature",0),latest[e].get("vibration",0),latest[e].get("pressure",0),latest[e].get("energy",0)] for e in EQUIPMENT if latest.get(e)])
+    rep = generate_report(snap, predictions, list(alerts), drift_result, mlist, energy)
+    return {"report": rep}
+
+
+@app.get("/api/datasets/load")
+def datasets_load(path: str, label_col: str = "label", feature_col: str = None):
+    try:
+        df = load_csv(path)
+        fc = [feature_col] if feature_col else [c for c in df.columns if c != label_col][:1]
+        metrics = evaluate_dataset(df, fc, label_col)
+        return {"rows": len(df), "columns": list(df.columns), "metrics": metrics}
+    except Exception as e:
+        return {"error": str(e)}
 
 @app.post("/api/reset")
 def reset():
