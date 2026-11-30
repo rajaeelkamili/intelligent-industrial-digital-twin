@@ -1,0 +1,288 @@
+import asyncio
+import json
+import time
+from collections import deque
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from typing import List, Optional, Dict
+
+from backend.config import API_HOST, API_PORT
+from backend.data.generator import TelemetryGenerator, EQUIPMENT
+from backend.ml.models import ModelManager
+from backend.services.recommender import generate_recommendations
+
+# ---------- state ----------
+gen = TelemetryGenerator()
+models = ModelManager()
+history: Dict[str, deque] = {e: deque(maxlen=300) for e in EQUIPMENT}
+latest: Dict[str, dict] = {}
+predictions: Dict[str, dict] = {}
+clients: List[WebSocket] = []
+alerts: deque = deque(maxlen=100)
+start_time = time.time()
+
+SCENARIOS = {
+    "overheat": {"temperature_delta": 18, "vibration_delta": 0.5, "pressure_delta": 0, "degradation_delta": 0.05},
+    "bearing_wear": {"temperature_delta": 4, "vibration_delta": 3.0, "pressure_delta": -0.5, "degradation_delta": 0.15},
+    "energy_spike": {"temperature_delta": 2, "vibration_delta": 0.2, "pressure_delta": 0, "degradation_delta": 0, "energy note": "load"},
+    "cooling_failure": {"temperature_delta": 22, "vibration_delta": 1.0, "pressure_delta": -1.0, "degradation_delta": 0.1},
+}
+
+
+def compute_predictions(reading):
+    is_anom, score = models.anomaly_score(reading)
+    fp = models.failure_probability(reading)
+    rul = models.rul(reading.get("degradation", 0.0))
+    return {
+        "equipment_id": reading["equipment_id"],
+        "is_anomaly": is_anom,
+        "anomaly_score": score,
+        "failure_probability": round(fp, 4),
+        "remaining_useful_life_hours": round(rul, 1),
+        "degradation": reading.get("degradation", 0.0),
+    }
+
+
+async def broadcast(payload):
+    dead = []
+    for ws in clients:
+        try:
+            await ws.send_text(json.dumps(payload))
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        clients.remove(ws)
+
+
+async def loop():
+    while True:
+        tick = gen.tick()
+        snapshot = {}
+        new_alerts = []
+        for e, r in tick.items():
+            history[e].append(r)
+            latest[e] = r
+            pred = compute_predictions(r)
+            predictions[e] = pred
+            snapshot[e] = {"reading": r, "prediction": pred}
+            if pred["is_anomaly"] or pred["failure_probability"] > 0.6:
+                a = {"ts": time.time(), "equipment_id": e, "type": "ANOMALY" if pred["is_anomaly"] else "HIGH_RISK",
+                     "message": f"{e}: failure prob {(pred['failure_probability']*100):.1f}%, anomaly score {pred['anomaly_score']}"}
+                alerts.appendleft(a)
+                new_alerts.append(a)
+        payload = {"type": "tick", "data": snapshot, "ts": time.time(), "alerts": new_alerts}
+        await broadcast(payload)
+        await asyncio.sleep(1.0)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    models.train()
+    # seed history
+    for _ in range(30):
+        t = gen.tick()
+        for e, r in t.items():
+            history[e].append(r)
+            latest[e] = r
+            predictions[e] = compute_predictions(r)
+    task = asyncio.create_task(loop())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Intelligent Industrial Digital Twin", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------- REST ----------
+@app.get("/api/health")
+def health():
+    return {"status": "healthy", "uptime": round(time.time() - start_time, 1)}
+
+
+@app.get("/api/equipment")
+def list_equipment():
+    return EQUIPMENT
+
+
+@app.get("/api/snapshot")
+def snapshot():
+    return {
+        e: {"reading": latest.get(e), "prediction": predictions.get(e)}
+        for e in EQUIPMENT
+    }
+
+
+@app.get("/api/history/{equipment_id}")
+def get_history(equipment_id: str, limit: int = 120):
+    if equipment_id not in history:
+        return []
+    data = list(history[equipment_id])
+    return data[-limit:]
+
+
+@app.get("/api/predictions/{equipment_id}")
+def get_prediction(equipment_id: str):
+    return predictions.get(equipment_id, {})
+
+
+@app.get("/api/recommendations/{equipment_id}")
+def get_recommendations(equipment_id: str):
+    r = latest.get(equipment_id, {})
+    ctx = dict(r)
+    ctx.update(predictions.get(equipment_id, {}))
+    return {"equipment_id": equipment_id, "recommendations": generate_recommendations(equipment_id, ctx)}
+
+
+@app.get("/api/energy")
+def energy_summary():
+    out = {}
+    for e in EQUIPMENT:
+        vals = [h["energy"] for h in history[e]]
+        if not vals:
+            out[e] = None
+            continue
+        import statistics
+        out[e] = {
+            "mean": round(statistics.mean(vals), 2),
+            "peak": round(max(vals), 2),
+            "latest": vals[-1],
+        }
+    return out
+
+
+class SimRequest(BaseModel):
+    equipment_id: Optional[str] = None
+    temperature_delta: float = 0.0
+    vibration_delta: float = 0.0
+    pressure_delta: float = 0.0
+    degradation_delta: float = 0.0
+
+
+@app.post("/api/simulate")
+def simulate(req: SimRequest):
+    targets = [req.equipment_id] if req.equipment_id else EQUIPMENT
+    results = {}
+    for e in targets:
+        r = dict(latest.get(e, {}))
+        r["temperature"] = r.get("temperature", 0) + req.temperature_delta
+        r["vibration"] = r.get("vibration", 0) + req.vibration_delta
+        r["pressure"] = r.get("pressure", 0) + req.pressure_delta
+        r["degradation"] = min(1.0, r.get("degradation", 0) + req.degradation_delta)
+        pred = compute_predictions(r)
+        recs = generate_recommendations(e, {**r, **pred})
+        results[e] = {"reading": r, "prediction": pred, "recommendations": recs}
+    return results
+
+
+@app.post("/api/reset")
+def reset():
+    gen.reset()
+    for e in EQUIPMENT:
+        history[e].clear()
+    alerts.clear()
+    return {"status": "reset"}
+
+
+@app.get("/api/alerts")
+def get_alerts(limit: int = 40):
+    return list(alerts)[:limit]
+
+
+@app.get("/api/maintenance")
+def maintenance():
+    rows = []
+    for e in EQUIPMENT:
+        p = predictions.get(e, {})
+        r = latest.get(e, {})
+        rows.append({
+            "equipment_id": e,
+            "failure_probability": p.get("failure_probability", 0),
+            "remaining_useful_life_hours": p.get("remaining_useful_life_hours"),
+            "is_anomaly": p.get("is_anomaly", False),
+            "degradation": r.get("degradation", 0),
+            "priority": "CRITICAL" if p.get("failure_probability", 0) > 0.7 else ("HIGH" if p.get("failure_probability", 0) > 0.4 else "NORMAL"),
+        })
+    rows.sort(key=lambda x: x["failure_probability"], reverse=True)
+    return rows
+
+
+@app.get("/api/energy/suggestions")
+def energy_suggestions():
+    out = []
+    for e in EQUIPMENT:
+        vals = [h["energy"] for h in history[e]]
+        if not vals:
+            continue
+        import statistics
+        mean = statistics.mean(vals)
+        peak = max(vals)
+        if peak > mean * 1.25:
+            out.append({"equipment_id": e, "suggestion": "Peak load detected — shift non-critical operations to off-peak hours.", "saving_estimate_pct": 8})
+        if mean > (BASELINES if False else 0) or True:
+            pass
+    if not out:
+        out.append({"equipment_id": "plant", "suggestion": "Consumption within nominal band. No action required.", "saving_estimate_pct": 0})
+    # add a global tip
+    out.append({"equipment_id": "plant", "suggestion": "Enable predictive load balancing across pumps to reduce idle energy.", "saving_estimate_pct": 5})
+    return out
+
+
+@app.get("/api/scenarios")
+def list_scenarios():
+    return [{"name": k, "params": v} for k, v in SCENARIOS.items()]
+
+
+@app.post("/api/scenarios/{name}/run")
+def run_scenario(name: str):
+    if name not in SCENARIOS:
+        return {"error": "unknown scenario"}
+    params = SCENARIOS[name]
+    body = {"temperature_delta": params.get("temperature_delta", 0),
+            "vibration_delta": params.get("vibration_delta", 0),
+            "pressure_delta": params.get("pressure_delta", 0),
+            "degradation_delta": params.get("degradation_delta", 0)}
+    # reuse simulate logic
+    from pydantic import BaseModel
+    req = SimRequest(**body)
+    return simulate(req)
+
+
+# ---------- WebSocket ----------
+@app.websocket("/ws")
+async def websocket_endpoint(ws: WebSocket):
+    await ws.accept()
+    clients.append(ws)
+    # send initial snapshot
+    await ws.send_text(json.dumps({"type": "snapshot", "data": {
+        e: {"reading": latest.get(e), "prediction": predictions.get(e)} for e in EQUIPMENT
+    }}))
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        if ws in clients:
+            clients.remove(ws)
+
+
+# ---------- static frontend ----------
+import os
+FRONTEND = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
+app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(FRONTEND, "index.html"))

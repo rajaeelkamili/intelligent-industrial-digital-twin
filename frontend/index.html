@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intelligent Industrial Digital Twin — Command Nexus</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="bg"></canvas>
+    <div id="scene"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="title">INDUSTRIAL DIGITAL TWIN</span>
+        <span class="sub">COMMAND NEXUS · LIVE</span>
+      </div>
+      <div class="status">
+        <span id="clock">--:--:--</span>
+        <span class="pill" id="conn">CONNECTING</span>
+        <span class="pill warn" id="alertcount">0 ALERTS</span>
+      </div>
+    </header>
+
+    <aside class="panel left">
+      <h3>VITALS</h3>
+      <div id="vitals"></div>
+    </aside>
+
+    <aside class="panel right">
+      <h3>PREDICTIONS</h3>
+      <div id="preds"></div>
+      <h3 style="margin-top:16px">RECOMMENDATIONS</h3>
+      <div id="recs"></div>
+      <h3 style="margin-top:16px">MAINTENANCE PRIORITY</h3>
+      <div id="maint"></div>
+      <h3 style="margin-top:16px">ALERT LOG</h3>
+      <div id="alerts" style="max-height:140px;overflow:auto"></div>
+    </aside>
+
+    <section class="bottom">
+      <div class="energy">
+        <h3>ENERGY PULSE</h3>
+        <canvas id="energyChart" width="420" height="120"></canvas>
+      </div>
+      <div class="controls">
+        <h3>SCENARIO SIMULATION</h3>
+        <label>Target <select id="simTarget"><option value="">ALL</option></select></label>
+        <label>ΔTemp <input type="range" id="dT" min="-10" max="20" value="0"><span id="dTv">0</span></label>
+        <label>ΔVib <input type="range" id="dV" min="-2" max="4" step="0.1" value="0"><span id="dVv">0</span></label>
+        <label>ΔPress <input type="range" id="dP" min="-2" max="2" step="0.1" value="0"><span id="dPv">0</span></label>
+        <label>ΔDeg <input type="range" id="dD" min="0" max="0.5" step="0.01" value="0"><span id="dDv">0</span></label>
+        <div id="presets" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        <button id="runSim">RUN SIMULATION</button>
+        <button id="resetBtn">RESET PLANT</button>
+      </div>
+      <div class="simout" id="simout">Run a simulation to see projected impact.</div>
+    </section>
+
+    <div id="toasts"></div>
+    <div id="modal" class="modal hidden">
+      <div class="modal-card">
+        <button id="closeModal" class="close">✕</button>
+        <h2 id="modalTitle"></h2>
+        <div id="modalBody"></div>
+        <canvas id="modalChart" width="460" height="160"></canvas>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span><i class="dotg"></i> NORMAL</span>
+      <span><i class="dota"></i> ANOMALY</span>
+      <span><i class="dotr"></i> HIGH RISK</span>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
