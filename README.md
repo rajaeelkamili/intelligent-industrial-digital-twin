@@ -4,66 +4,105 @@
 
 Industrial AI · IoT · Applied Machine Learning
 
-An intelligent digital twin platform that creates a virtual representation of an industrial environment by combining real-time IoT data, machine learning models, and predictive analytics.
+An intelligent digital twin platform that creates a virtual representation of an
+industrial asset by combining real-time IoT data, machine learning models, and
+predictive analytics. NEXUS continuously ingests telemetry, detects abnormal
+behaviour, separates anomaly detection from fault diagnosis and failure
+prediction, estimates remaining useful life with uncertainty, and turns all of
+it into maintenance and energy decisions.
 
-The system continuously collects information from industrial equipment, monitors operational conditions, detects abnormal behavior, predicts potential failures, and provides intelligent recommendations to improve industrial performance.
+The reference asset is a **centrifugal pump** (rotating machinery). The live
+telemetry in this repository is **simulated** and labelled as such. No
+real-world performance is claimed anywhere in the project.
 
-The platform connects the physical and digital environments to enable data-driven industrial decision-making.
+## What is implemented
 
-## Core functionalities
+| Area | Module | Status |
+| --- | --- | --- |
+| Digital twin | `frontend/` + Three.js, WebSocket feed | live |
+| Telemetry simulator | `backend/simulator.py` | labelled simulated |
+| Anomaly detection | IsolationForest + PyTorch autoencoder | live |
+| Fault diagnosis | `backend/ml/fault_diagnosis.py` | live |
+| Failure prediction | RandomForest + XGBoost ensemble | live |
+| RUL + uncertainty | conformal interval | live |
+| Sensor health | `backend/sensor_health.py` | live |
+| Recommendations | rule + risk fusion | live |
+| Energy analysis | `backend/main.py` energy endpoints | live |
+| Scenario simulation | `/api/simulate` | live |
+| Historical replay | `backend/replay.py` | live |
+| Model registry | `backend/model_registry.py` | live |
+| Drift monitoring | PSI, `backend/drift.py` | live |
+| Audit log | SQLite, `backend/audit.py` | live |
+| API-key security + roles | `backend/security.py` | optional |
+| Engineering report | `/api/report` | live |
+| Dataset benchmarks | CWRU + NASA IMS evaluators | live |
+| MQTT ingestion | `backend/iot/mqtt_ingestion.py` | optional |
+| Kafka / InfluxDB / PostgreSQL | `docker-compose.yml` + env | optional |
 
-1. Digital Twin Visualization: virtual representation of industrial equipment and its operational state.
-2. Real-Time IoT Monitoring: collect and visualize sensor measurements (temperature, vibration, pressure, energy).
-3. Predictive Maintenance: predict potential equipment failures from historical and real-time data.
-4. Anomaly Detection: identify abnormal operating conditions via ML and statistics.
-5. Remaining Useful Life Estimation: estimate RUL of critical equipment when degradation data is available.
-6. Energy Optimization: analyze consumption patterns and reduce energy waste.
-7. Intelligent Recommendations: actionable recommendations from equipment conditions and analytics.
-8. Scenario Simulation: simulate operating conditions and evaluate impact on performance.
-
-## Proposed technology stack
-
-- Data Processing: Python, Pandas
-- Machine Learning: Scikit-learn, XGBoost, PyTorch
-- IoT Communication: MQTT
-- Streaming: Apache Kafka
-- Time-Series Database: InfluxDB
-- Backend: FastAPI
-- Digital Twin Visualization: Three.js
-- Frontend: React, TypeScript
-- Infrastructure: Docker
-
-## Expected outcome
-
-A smart industrial monitoring and decision-support platform combining Digital Twin technology, IoT, predictive maintenance, and machine learning to improve equipment reliability and operational efficiency.
-
-## Engineering Documentation
-
-See `docs/` for feasibility study, architecture blueprint, telemetry schema, modeling/evaluation plan, phased implementation plan, and data strategy.
-
-## Setup
+## Quick start
 
 ```bash
 python -m pip install -r requirements.txt
-cp .env.example .env
-```
-
-## Run (backend)
-
-```bash
+cp .env.example .env          # Windows: copy .env.example .env
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Run (frontend)
+Open <http://127.0.0.1:8000>. The frontend is served by FastAPI — there is no
+Node build step.
+
+## Tests
 
 ```bash
-cd frontend
-npm install
-npm run dev
+python -m pytest -q
 ```
+
+## Key endpoints
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | liveness + uptime |
+| `GET /api/state` | current twin snapshot |
+| `GET /api/drift` | PSI + drift status |
+| `GET /api/evaluation/demo` | classification/regression metrics |
+| `GET /api/audit` | audit trail |
+| `GET /api/security/status` | API-key and roles |
+| `GET /api/report` | markdown engineering report |
+| `GET /api/benchmarks/cwru?path=...` | CWRU fault-detection baseline |
+| `GET /api/benchmarks/ims?path=...` | NASA IMS RUL baseline |
+| `GET /api/datasets/load?path=...` | generic CSV baseline |
+| `POST /api/reset` | reset simulator (role-checked) |
+| `WS /ws` | live telemetry stream |
+
+## Datasets and honesty policy
+
+- `data/samples/*.csv` are **synthetic fixtures** used only to exercise the
+  pipelines. They are not the real CWRU/NASA IMS datasets.
+- Real dataset instructions and licensing notes: `data/samples/README.md`.
+- To score real data:
+  ```bash
+  python scripts/run_benchmarks.py --cwru C:/data/cwru.csv --ims C:/data/ims.csv
+  ```
+  The generated report (`reports/benchmark-report.md`) records the exact file,
+  split strategy, metrics, and limitations.
+- Simulated and real data are never mixed without explicit labelling.
+- No result from this repository should be presented as validated field
+  performance without an approved pilot.
+
+## Engineering documentation
+
+- `docs/01-feasibility-study.md`
+- `docs/02-architecture-blueprint.md`
+- `docs/04-telemetry-schema.md`
+- `docs/05-modeling-evaluation-plan.md`
+- `docs/06-phased-implementation-plan.md`
+- `docs/07-data-strategy.md`
+- `reports/benchmark-report.md`
 
 ## Docker
 
 ```bash
 docker compose up --build
 ```
+
+Optional services (Kafka, InfluxDB, PostgreSQL, MQTT broker) are declared in
+`docker-compose.yml`; the core app runs without them.

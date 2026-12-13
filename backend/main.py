@@ -23,6 +23,8 @@ from backend.drift import DriftMonitor
 from backend.security import check_key, role_allowed, API_KEY
 from backend.report import generate_report
 from backend.datasets.generic import load_csv, evaluate_dataset
+from backend.datasets.cwru import evaluate as eval_cwru
+from backend.datasets.ims import evaluate_rul as eval_ims_rul
 from backend.iot.mqtt_ingestion import start_ingestion
 from backend.audit import log, recent
 from backend.evaluation import classification_metrics, regression_metrics
@@ -388,8 +390,35 @@ def datasets_load(path: str, label_col: str = "label", feature_col: str = None):
     except Exception as e:
         return {"error": str(e)}
 
+@app.get("/api/benchmarks/cwru")
+def benchmark_cwru(path: str):
+    try:
+        return eval_cwru(path)
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.get("/api/benchmarks/ims")
+def benchmark_ims(path: str):
+    try:
+        return eval_ims_rul(path)
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @app.post("/api/reset")
-def reset():
+def reset(request: Request = None):
+    # role check via header
+    from backend.security import role_allowed
+    role = request.headers.get("X-Role", "admin") if request else "admin"
+    if not role_allowed(role, "reset"):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail="forbidden")
+    gen.reset()
+    for e in EQUIPMENT:
+        history[e].clear()
+    alerts.clear()
+    return {"status": "reset"}
     gen.reset()
     for e in EQUIPMENT:
         history[e].clear()
