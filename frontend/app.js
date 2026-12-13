@@ -48,6 +48,7 @@ const EQUIP = ["Pump-A", "Turbine-B", "Compressor-C", "Generator-D"];
 const COLORS = { "Pump-A": 0x4df3ff, "Turbine-B": 0xff6ad5, "Compressor-C": 0x5cffb0, "Generator-D": 0xffb347 };
 
 let latest = {};
+let healthIndex = {};
 let history = { energy: [] };
 const energyBuf = { "Pump-A": [], "Turbine-B": [], "Compressor-C": [], "Generator-D": [] };
 
@@ -164,12 +165,18 @@ function renderVitals() {
   vitalsEl.innerHTML = EQUIP.map((name) => {
     const r = latest[name]?.reading;
     if (!r) return "";
+    const hi = healthIndex[name];
+    const hiValue = hi && hi.health_index != null ? hi.health_index.toFixed(2) : "--";
+    const hiColor = !hi || hi.health_index == null
+      ? "var(--muted)"
+      : hi.status === "healthy" ? "var(--ok)" : hi.status === "watch" ? "var(--warn)" : "var(--danger)";
     return `<div class="vital">
       <div class="name" style="color:${cssColor(COLORS[name])}">${name}</div>
       <div class="row"><span>TEMP</span><b>${r.temperature}°C</b></div>
       <div class="row"><span>VIB</span><b>${r.vibration} mm/s</b></div>
       <div class="row"><span>PRESS</span><b>${r.pressure} bar</b></div>
       <div class="row"><span>ENERGY</span><b>${r.energy} kW</b></div>
+      <div class="row"><span>HEALTH</span><b style="color:${hiColor}">${hiValue} ${hi?.status ? hi.status.toUpperCase() : ""}</b></div>
     </div>`;
   }).join("");
 }
@@ -327,6 +334,32 @@ function bindSlider(id, valId) {
   el.addEventListener("input", () => { v.textContent = el.value; });
 }
 bindSlider("dT", "dTv"); bindSlider("dV", "dVv"); bindSlider("dP", "dPv"); bindSlider("dD", "dDv");
+bindSlider("faultRate", "faultRateV");
+
+const faultEl = document.getElementById("faultRate");
+faultEl.addEventListener("change", async () => {
+  const rate = parseFloat(faultEl.value);
+  try {
+    const res = await fetch("/api/sim/faults", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Role": "engineer" },
+      body: JSON.stringify({ rate }),
+    });
+    const data = await res.json();
+    toast(`Sensor fault rate ${Math.round((data.fault_rate ?? rate) * 100)}%`, true);
+  } catch (e) {
+    toast("Could not set fault rate", true);
+  }
+});
+fetch("/api/sim/faults")
+  .then((r) => r.json())
+  .then((d) => {
+    if (typeof d.fault_rate === "number") {
+      faultEl.value = d.fault_rate;
+      document.getElementById("faultRateV").textContent = d.fault_rate;
+    }
+  })
+  .catch(() => {});
 
 document.getElementById("runSim").addEventListener("click", async () => {
   const body = {
@@ -369,6 +402,8 @@ document.getElementById("replayReset").addEventListener("click", async () => {
 document.getElementById("resetBtn").addEventListener("click", async () => {
   await fetch("/api/reset", { method: "POST" });
   EQUIP.forEach((e) => { energyBuf[e] = []; });
+  faultEl.value = 0;
+  document.getElementById("faultRateV").textContent = "0";
   document.getElementById("simout").textContent = "Plant reset.";
 });
 
@@ -503,6 +538,8 @@ async function refreshInfra() {
     }
     const hp = document.getElementById("healthPill");
     if (hp && h) {
+      healthIndex = h;
+      if (Object.keys(latest).length) renderVitals();
       const entries = Object.entries(h).filter(([, v]) => v.health_index != null);
       if (entries.length) {
         const [worstName, worst] = entries.reduce((a, b) => (b[1].health_index > a[1].health_index ? b : a));

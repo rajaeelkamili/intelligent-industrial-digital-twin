@@ -132,6 +132,8 @@ curl -X POST http://127.0.0.1:8000/api/sim/faults \
 - Raw readings feed `/api/data-quality`; cleaned readings feed the twin, models
   and charts. Both are visible, so imputation is never silent.
 - Set `NEXUS_SIM_FAULT_RATE=0.05` to start with injection enabled.
+- The dashboard exposes the same control as a **Sensor fault rate** slider in the
+  scenario panel, so injection and imputation can be demonstrated live.
 
 The default is `0` (clean telemetry). Reset (`POST /api/reset`) clears the
 fault rate counters and imputation state.
