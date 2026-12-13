@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -44,11 +45,14 @@ from backend.services.recommender import generate_recommendations
 from backend.db.store import create_store
 from backend.streaming.event_bus import create_bus
 from backend.quality import assess_history
+from backend.imputation import Imputer
 
 # ---------- state ----------
-gen = TelemetryGenerator()
+gen = TelemetryGenerator(fault_rate=float(os.getenv("NEXUS_SIM_FAULT_RATE", "0")))
 models = ModelManager()
 history: Dict[str, deque] = {e: deque(maxlen=300) for e in EQUIPMENT}
+raw_history: Dict[str, deque] = {e: deque(maxlen=300) for e in EQUIPMENT}
+imputer = Imputer()
 latest: Dict[str, dict] = {}
 predictions: Dict[str, dict] = {}
 diagnoses: Dict[str, list] = {}
@@ -117,9 +121,11 @@ async def loop():
         snapshot = {}
         new_alerts = []
         for e, r in tick.items():
+            raw_history[e].append(dict(r))
+            store.write(r)
+            r = imputer.impute(r)
             history[e].append(r)
             latest[e] = r
-            store.write(r)
             sensor_health.update(e, {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")})
             pred = compute_predictions(r)
             predictions[e] = pred
@@ -164,11 +170,14 @@ async def lifespan(app: FastAPI):
                     "pressure": payload.get("pressure"),
                     "energy": payload.get("energy"),
                     "timestamp": payload.get("timestamp", time.time()),
+                    "simulated": bool(payload.get("simulated", False)),
                 }
-                history[aid].append(r)
-                latest[aid] = r
+                raw_history[aid].append(dict(r))
                 store.write(r)
-                predictions[aid] = compute_predictions(r)
+                cleaned = imputer.impute(r)
+                history[aid].append(cleaned)
+                latest[aid] = cleaned
+                predictions[aid] = compute_predictions(cleaned)
         except Exception:
             pass
 
@@ -177,10 +186,12 @@ async def lifespan(app: FastAPI):
     for _ in range(30):
         t = gen.tick()
         for e, r in t.items():
-            history[e].append(r)
-            latest[e] = r
+            raw_history[e].append(dict(r))
             store.write(r)
-            predictions[e] = compute_predictions(r)
+            cleaned = imputer.impute(r)
+            history[e].append(cleaned)
+            latest[e] = cleaned
+            predictions[e] = compute_predictions(cleaned)
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -247,12 +258,38 @@ def get_stored_history(equipment_id: str, limit: int = 120):
 def storage_status():
     from backend.db import pg
 
-    return {"store": store.status(), "event_bus": bus.status(), "postgres": pg.status()}
+    return {
+        "store": store.status(),
+        "event_bus": bus.status(),
+        "postgres": pg.status(),
+        "imputation": imputer.status(),
+    }
 
 
 @app.get("/api/data-quality")
 def data_quality(expected_interval: float = 1.0):
-    return assess_history(history, expected_interval=expected_interval)
+    return assess_history(raw_history, expected_interval=expected_interval)
+
+
+@app.get("/api/sim/faults")
+def sim_faults():
+    return {"fault_rate": gen.fault_rate, "imputation": imputer.status()}
+
+
+class FaultRateRequest(BaseModel):
+    rate: float = 0.0
+
+
+@app.post("/api/sim/faults")
+def set_sim_faults(request: FaultRateRequest, http_request: Request = None):
+    role = http_request.headers.get("X-Role", "admin") if http_request else "admin"
+    if not role_allowed(role, "simulate"):
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=403, detail="forbidden")
+    rate = gen.set_fault_rate(request.rate)
+    log("operator", "set_fault_rate", "simulator", {"rate": rate})
+    return {"fault_rate": rate}
 
 
 @app.get("/api/predictions/{equipment_id}")
@@ -469,6 +506,8 @@ def reset(request: Request = None):
     gen.reset()
     for e in EQUIPMENT:
         history[e].clear()
+        raw_history[e].clear()
+    imputer.clear()
     store.clear()
     alerts.clear()
     return {"status": "reset"}

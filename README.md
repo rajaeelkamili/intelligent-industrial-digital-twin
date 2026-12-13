@@ -77,6 +77,8 @@ python -m pytest -q
 | `GET /api/storage/status` | store / bus / PostgreSQL status |
 | `GET /api/storage/history/{id}?limit=` | readings from the bounded store |
 | `GET /api/data-quality` | missing, duplicates, gaps, range, staleness |
+| `GET /api/sim/faults` | fault-injection rate + imputation counters |
+| `POST /api/sim/faults` | set simulated sensor-defect rate |
 | `POST /api/reset` | reset simulator (role-checked) |
 | `WS /ws` | live telemetry stream |
 
@@ -84,13 +86,18 @@ python -m pytest -q
 
 - `data/samples/*.csv` are **synthetic fixtures** used only to exercise the
   pipelines. They are not the real CWRU/NASA IMS datasets.
+- `data/real/*.csv` are features derived from the real CWRU and NASA/IMS
+  datasets; `data/real/provenance.json` records sources, citations, extraction
+  method and SHA-256. Raw signals are not committed.
 - Real dataset instructions and licensing notes: `data/samples/README.md`.
-- To score real data:
+- To refresh the real data and rescore:
   ```bash
-  python scripts/run_benchmarks.py --cwru C:/data/cwru.csv --ims C:/data/ims.csv
+  python scripts/fetch_real_datasets.py --all
+  python scripts/prepare_real_datasets.py
+  python scripts/run_benchmarks.py
   ```
   The generated report (`reports/benchmark-report.md`) records the exact file,
-  split strategy, metrics, and limitations.
+  split strategy, metrics, provenance, and limitations.
 - Simulated and real data are never mixed without explicit labelling.
 - No result from this repository should be presented as validated field
   performance without an approved pilot.

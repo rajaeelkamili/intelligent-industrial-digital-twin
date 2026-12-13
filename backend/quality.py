@@ -38,47 +38,55 @@ def assess_series(readings, expected_interval=1.0, now=None, stale_after=10.0):
         }
 
     now = time.time() if now is None else now
-    missing = duplicates = gaps = out_of_range = 0
+    missing = duplicates = gaps = out_of_range = affected = 0
     seen_ts = set()
     prev_ts = None
 
     for reading in readings:
+        reading_affected = False
         for field in SENSOR_FIELDS:
             value = reading.get(field)
             if _is_missing(value):
                 missing += 1
+                reading_affected = True
             else:
                 low, high = PLAUSIBLE_RANGES[field]
                 value = float(value)
                 if value < low or value > high:
                     out_of_range += 1
+                    reading_affected = True
 
         ts = reading.get("timestamp")
         if ts is not None:
             if ts in seen_ts:
                 duplicates += 1
+                reading_affected = True
             seen_ts.add(ts)
             if prev_ts is not None and (ts - prev_ts) > expected_interval * 2.5:
                 gaps += 1
+                reading_affected = True
             prev_ts = ts
+        if reading_affected:
+            affected += 1
 
     timestamps = [r.get("timestamp") for r in readings if r.get("timestamp") is not None]
     stale_seconds = round(now - max(timestamps), 2) if timestamps else None
 
     checks = n * len(SENSOR_FIELDS)
     missing_ratio = missing / checks if checks else 0.0
-    duplicate_ratio = duplicates / n
+    affected_ratio = affected / n
     gap_ratio = gaps / max(1, n - 1)
     range_ratio = out_of_range / checks if checks else 0.0
     stale = 1.0 if (stale_seconds is not None and stale_seconds > stale_after) else 0.0
 
-    # Weights sum to 1.0. Missing data dominates, staleness is a hard penalty.
+    # A reading with any defect counts as affected, so a sensor that drops
+    # every other sample cannot hide behind a huge clean window.
     score = 1.0 - (
-        0.45 * missing_ratio
-        + 0.20 * duplicate_ratio
+        0.65 * affected_ratio
         + 0.15 * gap_ratio
         + 0.10 * range_ratio
-        + 0.10 * stale
+        + 0.05 * missing_ratio
+        + 0.05 * stale
     )
     score = max(0.0, min(1.0, score))
 
@@ -100,6 +108,8 @@ def assess_series(readings, expected_interval=1.0, now=None, stale_after=10.0):
         "duplicates": duplicates,
         "gaps": gaps,
         "out_of_range": out_of_range,
+        "affected_readings": affected,
+        "affected_ratio": round(affected_ratio, 4),
         "stale_seconds": stale_seconds,
         "score": round(score, 4),
         "issues": issues,

@@ -22,7 +22,7 @@ def load(path):
     return pd.read_csv(path)
 
 
-ID_LIKE = {"cycle", "time", "timestamp", "index", "step", "sample"}
+ID_LIKE = {"cycle", "time", "timestamp", "index", "step", "sample", "bearing", "file", "id"}
 
 
 def _feature_cols(df, rul_col, feature_col):
@@ -54,11 +54,20 @@ def evaluate_rul(path, feature_col=None, rul_col="rul"):
     model = LinearRegression().fit(X[train], y[train])
     pred = model.predict(X[test])
 
+    naive = float(np.mean(y[train]))
+    baseline_rmse = float(np.sqrt(np.mean((y[test] - naive) ** 2)))
+    metrics = regression_metrics(y[test], pred)
+    metrics["target_range"] = [float(np.min(y)), float(np.max(y))]
+    metrics["naive_mean_baseline_rmse"] = round(baseline_rmse, 4)
+    metrics["skill_score"] = round(
+        1.0 - (metrics["rmse"] / baseline_rmse) if baseline_rmse > 0 else 0.0, 4
+    )
+
     return {
         "rows": len(df),
         "features": feats,
         "split": {"train": len(train), "validation": len(val), "test": len(test)},
-        "metrics": regression_metrics(y[test], pred),
+        "metrics": metrics,
         "provenance": (
             "NASA IMS bearing run-to-failure CSV; baseline linear regression "
             "fit on the training window, scored on the held-out tail"

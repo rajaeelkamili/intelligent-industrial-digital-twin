@@ -52,6 +52,20 @@ metrics, method, and limitations.
 - The baseline scores are intentionally modest: the objective is a defensible,
   reproducible evaluation path, not a leaderboard number.
 
+### Real derived features
+
+- `scripts/fetch_real_datasets.py` downloads 40 CWRU 12k drive-end recordings
+  (10 conditions, 4 files each) and 71 sampled IMS Set 2 recordings.
+- `scripts/prepare_real_datasets.py` extracts time-domain features and writes
+  `data/real/cwru_features.csv`, `data/real/ims_features.csv` and
+  `data/real/provenance.json` (sources, citations, extraction, SHA-256).
+- Raw signals remain in `data/raw/` and are not committed.
+- Current honest result: the CWRU logistic baseline reaches F1 ≈ 0.875 with
+  false-alarm rate 0; the IMS linear RUL baseline has a negative skill score
+  versus the naive mean. The IMS result is reported as-is: raw time-domain
+  features do not extrapolate RUL on this run, so a health index and a capped
+  RUL target are the next engineering step.
+
 ## 6. Open items before any real deployment
 
 - Written approval to access an industrial asset (pump) and its historian.

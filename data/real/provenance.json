@@ -1,0 +1,47 @@
+{
+  "generated_at_utc": "2026-12-13T12:24:09.423146+00:00",
+  "cwru": {
+    "source": "CWRU Bearing Data Center, 12k drive-end recordings",
+    "rows": 40,
+    "recordings": 40,
+    "classes": {
+      "B007": 4,
+      "B014": 4,
+      "B021": 4,
+      "IR007": 4,
+      "IR014": 4,
+      "IR021": 4,
+      "OR007": 4,
+      "OR014": 4,
+      "OR021": 4,
+      "normal": 4
+    },
+    "features": [
+      "rms",
+      "kurtosis",
+      "crest",
+      "std",
+      "skew"
+    ],
+    "extraction": "mean of per-4096-sample segment features on the DE channel",
+    "file": "cwru_features.csv",
+    "sha256": "6ef62091b308a8fbf3d2ff807a911625b74374d3befec24ba1ff665de9d3dd95"
+  },
+  "ims": {
+    "source": "NASA Prognostics Data Repository / IMS Set 2 (University of Cincinnati)",
+    "rows": 284,
+    "recordings_sampled": 71,
+    "sample_every": 14,
+    "features": [
+      "rms",
+      "kurtosis",
+      "crest",
+      "std"
+    ],
+    "extraction": "full 1-second recording per bearing channel (20,480 points)",
+    "rul_unit": "original recording intervals (approximate, sampling step 14)",
+    "file": "ims_features.csv",
+    "sha256": "60a13012c9f9c2c86d0e91aa3a3cbe522a5f5659127fa3a34ed77a34c43d3045"
+  },
+  "note": "Derived features only. Raw data remains outside version control."
+}

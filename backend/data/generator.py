@@ -1,7 +1,12 @@
-"""Synthetic industrial telemetry generator."""
+"""Synthetic industrial telemetry generator.
+
+Telemetry is simulated and every reading carries ``simulated: true``. An
+optional fault rate injects controlled data-quality defects (missing values,
+duplicated timestamps, out-of-range spikes) so the quality and imputation
+pipelines can be exercised without pretending the data is real.
+"""
 
 import random
-import math
 import time
 
 
@@ -16,11 +21,17 @@ BASELINES = {
 
 
 class TelemetryGenerator:
-    def __init__(self):
+    def __init__(self, fault_rate=0.0):
+        self.fault_rate = max(0.0, min(1.0, float(fault_rate)))
         self.state = {e: dict(BASELINES[e]) for e in EQUIPMENT}
         self.degradation = {e: 0.0 for e in EQUIPMENT}
         self.anomaly_flags = {e: False for e in EQUIPMENT}
+        self.last_ts = {e: None for e in EQUIPMENT}
         self.rng = random.Random(42)
+
+    def set_fault_rate(self, rate):
+        self.fault_rate = max(0.0, min(1.0, float(rate)))
+        return self.fault_rate
 
     def tick(self):
         out = {}
@@ -47,19 +58,42 @@ class TelemetryGenerator:
                 if self.anomaly_flags[e] and self.rng.random() < 0.3:
                     self.anomaly_flags[e] = False
 
-            out[e] = {
+            ts = time.time()
+            reading = {
                 "equipment_id": e,
                 "temperature": round(s["temperature"], 2),
                 "vibration": round(s["vibration"], 3),
                 "pressure": round(s["pressure"], 3),
                 "energy": round(s["energy"], 2),
-                "timestamp": time.time(),
+                "timestamp": ts,
                 "anomaly_injected": self.anomaly_flags[e],
                 "degradation": round(self.degradation[e], 4),
+                "simulated": True,
             }
+
+            if self.fault_rate > 0 and self.rng.random() < self.fault_rate:
+                reading = self._inject_quality_fault(reading, e)
+            self.last_ts[e] = reading["timestamp"]
+            out[e] = reading
         return out
+
+    def _inject_quality_fault(self, reading, equipment_id):
+        kind = self.rng.choice(["missing", "duplicate_ts", "out_of_range"])
+        if kind == "missing":
+            field = self.rng.choice(["temperature", "vibration", "pressure", "energy"])
+            reading[field] = None
+            reading["quality_fault"] = f"missing:{field}"
+        elif kind == "duplicate_ts" and self.last_ts.get(equipment_id) is not None:
+            reading["timestamp"] = self.last_ts[equipment_id]
+            reading["quality_fault"] = "duplicate_timestamp"
+        else:
+            field = self.rng.choice(["temperature", "vibration"])
+            reading[field] = round(reading[field] * 8 + 50, 3)
+            reading["quality_fault"] = f"out_of_range:{field}"
+        return reading
 
     def reset(self):
         self.state = {e: dict(BASELINES[e]) for e in EQUIPMENT}
         self.degradation = {e: 0.0 for e in EQUIPMENT}
         self.anomaly_flags = {e: False for e in EQUIPMENT}
+        self.last_ts = {e: None for e in EQUIPMENT}

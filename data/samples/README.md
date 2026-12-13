@@ -18,7 +18,19 @@ registration/extraction, and live outside this repository.
   <https://www.nasa.gov/intelligent-systems-division/discovery-and-systems-health/pcoe/pcoe-data-set-repository/>
   Export a CSV with numeric features and a `rul` column (or time-ordered rows).
 
-Place the real CSVs anywhere outside git (they are large) and call:
+The repository now ships derived features and full provenance in `data/real/`:
+
+```
+python scripts/fetch_real_datasets.py --all
+python scripts/prepare_real_datasets.py
+python scripts/run_benchmarks.py
+```
+
+Raw signals stay in `data/raw/` (git-ignored). Only the derived feature CSVs
+and `data/real/provenance.json` are committed, so the benchmark is reproducible
+without redistributing the original datasets.
+
+Place other real CSVs anywhere outside git (they are large) and call:
 
 ```
 GET /api/benchmarks/cwru?path=C:/data/cwru_features.csv
