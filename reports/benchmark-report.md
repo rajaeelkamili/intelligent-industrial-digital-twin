@@ -1,6 +1,6 @@
 # NEXUS Benchmark Report
 
-Generated: 2026-12-13 12:52 UTC
+Generated: 2026-12-13 13:01 UTC
 
 > Real datasets: CWRU 12k drive-end recordings and NASA/IMS Set 2.
 > Raw signals are not committed; derived features and provenance are.
@@ -17,7 +17,15 @@ File: `data\real\cwru_features.csv`
     "kurtosis",
     "crest",
     "std",
-    "skew"
+    "skew",
+    "spec_centroid",
+    "spec_dom",
+    "band1",
+    "band2",
+    "band3",
+    "band4",
+    "band5",
+    "band6"
   ],
   "label_distribution": {
     "normal": 4,
@@ -35,15 +43,15 @@ File: `data\real\cwru_features.csv`
   },
   "metrics": {
     "precision": 1.0,
-    "recall": 0.7777777777777778,
-    "f1": 0.875,
+    "recall": 1.0,
+    "f1": 1.0,
     "false_alarm_rate": 0.0
   },
-  "provenance": "CWRU bearing CSV; logistic-regression baseline fit on the training window, scored on the held-out tail"
+  "provenance": "CWRU bearing CSV; standardised logistic-regression baseline fit on the training window, scored on the held-out tail"
 }
 ```
 
-Metrics: precision=1.0000, recall=0.7778, f1=0.8750, false_alarm_rate=0.0000
+Metrics: precision=1.0000, recall=1.0000, f1=1.0000, false_alarm_rate=0.0000
 
 ## NASA IMS (RUL regression)
 
@@ -57,7 +65,15 @@ File: `data\real\ims_features.csv`
     "kurtosis",
     "crest",
     "std",
-    "skew"
+    "skew",
+    "spec_centroid",
+    "spec_dom",
+    "band1",
+    "band2",
+    "band3",
+    "band4",
+    "band5",
+    "band6"
   ],
   "group_column": "bearing",
   "health_index": {
@@ -73,24 +89,24 @@ File: `data\real\ims_features.csv`
     "test": 57
   },
   "metrics": {
-    "rmse": 332.30628964275706,
-    "mae": 293.5635628625697,
+    "rmse": 330.9671864008891,
+    "mae": 289.42612060130955,
     "target_range": [
       0.0,
       980.0
     ],
     "naive_mean_baseline_rmse": 550.6447,
-    "skill_score": 0.3965,
-    "validation_rmse": 303.3371
+    "skill_score": 0.3989,
+    "validation_rmse": 305.0826
   },
   "raw_feature_baseline": {
-    "rmse": 504.39000776763527,
-    "mae": 499.8779902905127,
-    "skill_score": 0.084
+    "rmse": 940.7927585903255,
+    "mae": 811.4016533438396,
+    "skill_score": -0.7085
   },
   "early_warning": {
     "evaluated": true,
-    "threshold": 1.2243,
+    "threshold": 1.2245,
     "threshold_source": "99th percentile of the training health index",
     "units": [
       {
@@ -110,13 +126,13 @@ File: `data\real\ims_features.csv`
 }
 ```
 
-Metrics: rmse=332.3063, mae=293.5636, target_range=[0.0, 980.0], naive_mean_baseline_rmse=550.6447, skill_score=0.3965, validation_rmse=303.3371
+Metrics: rmse=330.9672, mae=289.4261, target_range=[0.0, 980.0], naive_mean_baseline_rmse=550.6447, skill_score=0.3989, validation_rmse=305.0826
 
 ## Provenance
 
 ```json
 {
-  "generated_at_utc": "2026-12-13T12:24:09.423146+00:00",
+  "generated_at_utc": "2026-12-13T12:59:57.363061+00:00",
   "cwru": {
     "source": "CWRU Bearing Data Center, 12k drive-end recordings",
     "rows": 40,
@@ -138,11 +154,19 @@ Metrics: rmse=332.3063, mae=293.5636, target_range=[0.0, 980.0], naive_mean_base
       "kurtosis",
       "crest",
       "std",
-      "skew"
+      "skew",
+      "spec_centroid",
+      "spec_dom",
+      "band1",
+      "band2",
+      "band3",
+      "band4",
+      "band5",
+      "band6"
     ],
-    "extraction": "mean of per-4096-sample segment features on the DE channel",
+    "extraction": "mean of per-4096-sample segment features on the DE channel (time domain plus normalised FFT band energies)",
     "file": "cwru_features.csv",
-    "sha256": "6ef62091b308a8fbf3d2ff807a911625b74374d3befec24ba1ff665de9d3dd95"
+    "sha256": "5b503ac258534c46065e7c83d4269db32b37d9e8393ef5ec0b16c5239019c0b1"
   },
   "ims": {
     "source": "NASA Prognostics Data Repository / IMS Set 2 (University of Cincinnati)",
@@ -153,12 +177,21 @@ Metrics: rmse=332.3063, mae=293.5636, target_range=[0.0, 980.0], naive_mean_base
       "rms",
       "kurtosis",
       "crest",
-      "std"
+      "std",
+      "skew",
+      "spec_centroid",
+      "spec_dom",
+      "band1",
+      "band2",
+      "band3",
+      "band4",
+      "band5",
+      "band6"
     ],
-    "extraction": "full 1-second recording per bearing channel (20,480 points)",
+    "extraction": "full 1-second recording per bearing channel (20,480 points), time domain plus normalised FFT band energies",
     "rul_unit": "original recording intervals (approximate, sampling step 14)",
     "file": "ims_features.csv",
-    "sha256": "60a13012c9f9c2c86d0e91aa3a3cbe522a5f5659127fa3a34ed77a34c43d3045"
+    "sha256": "2f1f3ec90061fa5acb81fb00aca93c8d4265970569d72e742372df40d8954112"
   },
   "note": "Derived features only. Raw data remains outside version control."
 }
@@ -166,15 +199,17 @@ Metrics: rmse=332.3063, mae=293.5636, target_range=[0.0, 980.0], naive_mean_base
 
 ## Interpretation
 
-- CWRU baseline F1=0.875. With only four normal recordings, the normal class is under-represented; precision/recall are reported per split rather than hidden in an aggregate.
-- IMS health-index model skill score=0.397 versus the naive training-mean predictor. The raw-feature linear baseline scores 0.084 on the same split, so the causal health index is doing real work.
-- IMS early warning: the documented failed unit first crossed the alarm threshold (1.2243) at step 48, giving 2.14 days of lead time before the end of the run (threshold = 99th percentile of the training health index).
+- CWRU baseline F1=1.000. With only four normal recordings, the normal class is under-represented; precision/recall are reported per split rather than hidden in an aggregate. A perfect score on 40 recordings with a single normal test sample is a small-sample result, not evidence of field performance.
+- IMS health-index model skill score=0.399 versus the naive training-mean predictor. The raw-feature linear baseline scores -0.709 on the same split, so the causal health index is doing real work.
+- IMS early warning: the documented failed unit first crossed the alarm threshold (1.2245) at step 48, giving 2.14 days of lead time before the end of the run (threshold = 99th percentile of the training health index).
 
 ## Method
 
-- CWRU: logistic regression on time-domain features (RMS, kurtosis,
-  crest factor, std, skew), temporal 60/20/20 split by recording,
-  stratified fallback if the training prefix is single-class.
+- CWRU: standardised logistic regression on time-domain features (RMS,
+  kurtosis, crest factor, std, skew) plus a spectral centroid, dominant
+  frequency and six normalised FFT band energies; temporal 60/20/20
+  split by recording, stratified fallback if the training prefix is
+  single-class.
 - IMS: causal health index (rolling median of RMS divided by the first
   ten recordings' median) plus its recent slope, log-target linear RUL
   model, predictions clipped to the training RUL range; 70/10/20

@@ -11,6 +11,8 @@ import os
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from backend.evaluation import classification_metrics, temporal_split
 
@@ -66,7 +68,10 @@ def evaluate(path, feature_cols=None, label_col="fault"):
         val = []
         split_strategy = "stratified_fallback (temporal prefix was single-class)"
 
-    model = LogisticRegression(max_iter=1000, class_weight="balanced").fit(X[train], y[train])
+    model = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(max_iter=1000, class_weight="balanced"),
+    ).fit(X[train], y[train])
     pred = model.predict(X[test])
 
     return {
@@ -82,7 +87,7 @@ def evaluate(path, feature_cols=None, label_col="fault"):
         },
         "metrics": classification_metrics(y[test], pred),
         "provenance": (
-            "CWRU bearing CSV; logistic-regression baseline fit on the training "
-            "window, scored on the held-out tail"
+            "CWRU bearing CSV; standardised logistic-regression baseline fit "
+            "on the training window, scored on the held-out tail"
         ),
     }

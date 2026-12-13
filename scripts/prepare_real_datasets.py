@@ -30,15 +30,37 @@ IMS_SAMPLE_EVERY = 14
 
 def segment_features(segment):
     segment = np.asarray(segment, dtype=float)
+    segment = segment - segment.mean()
     rms = float(np.sqrt(np.mean(segment ** 2)))
     peak = float(np.max(np.abs(segment)))
-    return {
+    spectrum = np.abs(np.fft.rfft(segment))
+    freqs = np.fft.rfftfreq(len(segment))
+    total = float(spectrum.sum()) + 1e-12
+    nyquist = float(freqs[-1]) if len(freqs) > 1 else 1.0
+    features = {
         "rms": round(rms, 6),
         "kurtosis": round(float(kurtosis(segment, fisher=True)), 6),
         "crest": round(peak / rms, 6) if rms > 0 else 0.0,
         "std": round(float(np.std(segment)), 6),
         "skew": round(float(skew(segment)), 6),
+        "spec_centroid": round(float((freqs * spectrum).sum() / total / nyquist), 6),
+        "spec_dom": round(float(freqs[int(np.argmax(spectrum))] / nyquist), 6),
     }
+    # Six equal frequency bands, normalised to Nyquist so the same code works
+    # for CWRU (12 kHz) and IMS (20 kHz) without hard-coding a sample rate.
+    edges = np.linspace(0.0, nyquist, 7)
+    for index in range(6):
+        low, high = edges[index], edges[index + 1]
+        mask = (freqs >= low) & (freqs < high if index < 5 else freqs <= high)
+        features[f"band{index + 1}"] = round(float(spectrum[mask].sum() / total), 6)
+    return features
+
+
+FEATURE_NAMES = [
+    "rms", "kurtosis", "crest", "std", "skew",
+    "spec_centroid", "spec_dom",
+    "band1", "band2", "band3", "band4", "band5", "band6",
+]
 
 
 def cwru_features():
@@ -57,9 +79,11 @@ def cwru_features():
             continue
         feats = [segment_features(s) for s in segments]
         row = {"file": name, "label": label, "fault": 0 if label == "normal" else 1}
-        row["fault_type"] = "normal" if label == "normal" else label[:2]
+        row["fault_type"] = "normal" if label == "normal" else (
+            "IR" if label.startswith("IR") else "OR" if label.startswith("OR") else "B"
+        )
         row["severity"] = 0 if label == "normal" else int(label[2:])
-        for metric in ("rms", "kurtosis", "crest", "std", "skew"):
+        for metric in FEATURE_NAMES:
             row[metric] = round(float(np.mean([f[metric] for f in feats])), 6)
         rows.append(row)
     return pd.DataFrame(rows)
@@ -115,8 +139,11 @@ def main():
             "rows": int(len(cwru)),
             "recordings": int(cwru["file"].nunique()),
             "classes": cwru["label"].value_counts().to_dict(),
-            "features": ["rms", "kurtosis", "crest", "std", "skew"],
-            "extraction": "mean of per-4096-sample segment features on the DE channel",
+            "features": FEATURE_NAMES,
+            "extraction": (
+                "mean of per-4096-sample segment features on the DE channel "
+                "(time domain plus normalised FFT band energies)"
+            ),
             "file": os.path.basename(cwru_path),
             "sha256": _sha256(cwru_path),
         },
@@ -125,8 +152,11 @@ def main():
             "rows": int(len(ims)),
             "recordings_sampled": int(ims["file"].nunique()),
             "sample_every": IMS_SAMPLE_EVERY,
-            "features": ["rms", "kurtosis", "crest", "std"],
-            "extraction": "full 1-second recording per bearing channel (20,480 points)",
+            "features": FEATURE_NAMES,
+            "extraction": (
+                "full 1-second recording per bearing channel (20,480 points), "
+                "time domain plus normalised FFT band energies"
+            ),
             "rul_unit": "original recording intervals (approximate, sampling step 14)",
             "file": os.path.basename(ims_path),
             "sha256": _sha256(ims_path),

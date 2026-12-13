@@ -56,17 +56,23 @@ metrics, method, and limitations.
 
 - `scripts/fetch_real_datasets.py` downloads 40 CWRU 12k drive-end recordings
   (10 conditions, 4 files each) and 71 sampled IMS Set 2 recordings.
-- `scripts/prepare_real_datasets.py` extracts time-domain features and writes
-  `data/real/cwru_features.csv`, `data/real/ims_features.csv` and
+- `scripts/prepare_real_datasets.py` extracts time-domain features plus six
+  normalised FFT band energies and a spectral centroid/dominant frequency, and
+  writes `data/real/cwru_features.csv`, `data/real/ims_features.csv` and
   `data/real/provenance.json` (sources, citations, extraction, SHA-256).
 - Raw signals remain in `data/raw/` and are not committed.
-- Current honest result: the CWRU logistic baseline reaches F1 ≈ 0.875 with
-  false-alarm rate 0. The IMS RUL baseline uses a causal health index (rolling
-  median of RMS / initial baseline) plus its recent slope, with a log-target
-  linear model and a 70/10/20 chronological split. It reaches RMSE ≈ 332 versus
-  a naive training-mean baseline of ≈ 551 (skill ≈ 0.40). The raw-feature
-  linear model scores skill ≈ 0.08 on the same split, so the health index is
-  doing measurable work.
+- Current honest result: the standardised CWRU logistic baseline reaches
+  precision 1.000, recall 1.000, F1 1.000 and false-alarm rate 0 on the seeded
+  held-out split. This is a 40-recording dataset with only four normal
+  recordings and a stratified fallback, so the perfect score is a small-sample
+  result, not a field claim. The standardisation step matters: without it the
+  unscaled band energies dominate and one ball-fault recording is missed.
+- The IMS RUL baseline uses a causal health index (rolling median of RMS /
+  initial baseline) plus its recent slope, with a log-target linear model and a
+  70/10/20 chronological split. It reaches RMSE ≈ 331 versus a naive
+  training-mean baseline of ≈ 551 (skill ≈ 0.40). The raw-feature linear model
+  scores skill ≈ -0.71 on the same split, so the causal health index is doing
+  measurable work.
 - The health index is causal: it uses only past readings, and its baseline is
   taken from the first ten recordings of each unit. Predictions are clipped to
   the training RUL range.
