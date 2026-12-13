@@ -46,6 +46,7 @@ from backend.db.store import create_store
 from backend.streaming.event_bus import create_bus
 from backend.quality import assess_history
 from backend.imputation import Imputer
+from backend.health_index import compute_health_index
 
 # ---------- state ----------
 gen = TelemetryGenerator(fault_rate=float(os.getenv("NEXUS_SIM_FAULT_RATE", "0")))
@@ -269,6 +270,20 @@ def storage_status():
 @app.get("/api/data-quality")
 def data_quality(expected_interval: float = 1.0):
     return assess_history(raw_history, expected_interval=expected_interval)
+
+
+@app.get("/api/health-index/{equipment_id}")
+def health_index(equipment_id: str, window: int = 15):
+    if equipment_id not in history:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=404, detail="unknown equipment")
+    return compute_health_index(history[equipment_id], window=window)
+
+
+@app.get("/api/health-index")
+def health_index_all(window: int = 15):
+    return {e: compute_health_index(history[e], window=window) for e in EQUIPMENT}
 
 
 @app.get("/api/sim/faults")

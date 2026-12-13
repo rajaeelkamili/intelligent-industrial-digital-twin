@@ -90,7 +90,28 @@ sample cannot hide behind a large clean window. The result is shown in the
 topbar (`DATA OK|DEGRADED|POOR xx%`). A low score is a reason to inspect
 sensors, not a failure prediction.
 
-### Controlled sensor-fault injection
+## Health index
+
+`backend/health_index.py` computes a causal indicator per asset for the live
+stream:
+
+- rolling median of vibration over a configurable window (default 15),
+- divided by the median of the first 30 valid readings (baseline),
+- with the recent slope (last 30 points) reported alongside the level.
+
+Bands are engineering heuristics, not failure probabilities: `< 1.15` healthy,
+`< 1.50` watch, otherwise degrading. They must be calibrated per asset.
+
+```bash
+curl http://127.0.0.1:8000/api/health-index
+curl http://127.0.0.1:8000/api/health-index/Pump-A?window=8
+```
+
+The topbar shows the worst asset (`HI <asset> <index>`), colour-coded by band.
+The same idea is used offline in the IMS benchmark, where the index plus its
+slope feeds the RUL regression.
+
+## Controlled sensor-fault injection
 
 The simulator can emit deliberate defects so the pipeline can be demonstrated
 without waiting for a real sensor to fail:
