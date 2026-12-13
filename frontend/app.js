@@ -490,15 +490,26 @@ setInterval(() => { refreshAlerts(); refreshMaint(); }, 3000);
 // ---------- infrastructure pills ----------
 async function refreshInfra() {
   try {
-    const [q, s] = await Promise.all([
+    const [q, s, h] = await Promise.all([
       fetch("/api/data-quality").then((r) => r.json()),
       fetch("/api/storage/status").then((r) => r.json()),
+      fetch("/api/health-index").then((r) => r.json()),
     ]);
     const qp = document.getElementById("qualityPill");
     if (qp) {
       const pct = Math.round((q.overall_score ?? 0) * 100);
       qp.textContent = `DATA ${q.status?.toUpperCase() ?? "?"} ${pct}%`;
       qp.style.color = q.status === "ok" ? "var(--ok)" : q.status === "degraded" ? "var(--warn)" : "var(--danger)";
+    }
+    const hp = document.getElementById("healthPill");
+    if (hp && h) {
+      const entries = Object.entries(h).filter(([, v]) => v.health_index != null);
+      if (entries.length) {
+        const [worstName, worst] = entries.reduce((a, b) => (b[1].health_index > a[1].health_index ? b : a));
+        hp.textContent = `HI ${worstName} ${worst.health_index.toFixed(2)}`;
+        hp.style.color =
+          worst.status === "healthy" ? "var(--ok)" : worst.status === "watch" ? "var(--warn)" : "var(--danger)";
+      }
     }
     const sp = document.getElementById("storagePill");
     if (sp) {

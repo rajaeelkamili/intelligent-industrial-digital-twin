@@ -1,5 +1,7 @@
 # NEXUS — Intelligent Industrial Digital Twin Platform
 
+[![CI](https://github.com/rajaeelkamili/intelligent-industrial-digital-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/rajaeelkamili/intelligent-industrial-digital-twin/actions/workflows/ci.yml)
+
 > **Status: work in progress.** Telemetry is simulated, and the models are trained on generated or public benchmark data (C-MAPSS loader included). It is a platform skeleton, not a deployed system. `backend/data/generator.py` must be present for the backend to start.
 
 Industrial AI · IoT · Applied Machine Learning
@@ -40,6 +42,7 @@ real-world performance is claimed anywhere in the project.
 | Telemetry store | in-memory + optional InfluxDB | live |
 | Event bus | optional Kafka, in-memory counters | live |
 | Data quality | gaps/duplicates/missing/range/stale | live |
+| Live health index | causal rolling median + slope | live |
 | PostgreSQL audit/registry | `backend/db/pg.py` | optional |
 | Kafka / InfluxDB / PostgreSQL | `docker-compose.yml` + env | optional |
 
@@ -77,6 +80,8 @@ python -m pytest -q
 | `GET /api/storage/status` | store / bus / PostgreSQL status |
 | `GET /api/storage/history/{id}?limit=` | readings from the bounded store |
 | `GET /api/data-quality` | missing, duplicates, gaps, range, staleness |
+| `GET /api/health-index` | live causal health index, all assets |
+| `GET /api/health-index/{id}` | live health index + series for one asset |
 | `GET /api/sim/faults` | fault-injection rate + imputation counters |
 | `POST /api/sim/faults` | set simulated sensor-defect rate |
 | `POST /api/reset` | reset simulator (role-checked) |
@@ -110,6 +115,10 @@ python -m pytest -q
 - `docs/05-modeling-evaluation-plan.md`
 - `docs/06-phased-implementation-plan.md`
 - `docs/07-data-strategy.md`
+- `docs/08-operations.md`
+- `docs/09-model-card.md`
+- `docs/10-security-threat-model.md`
+- `docs/11-deployment.md`
 - `reports/benchmark-report.md`
 
 ## Docker
