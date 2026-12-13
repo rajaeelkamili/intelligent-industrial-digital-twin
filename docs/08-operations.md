@@ -78,14 +78,42 @@ container once the dependency is healthy.
 
 `backend/quality.py` scores each asset 0..1 from:
 
-- missing sensor values (45 % weight)
-- duplicate timestamps (20 %)
+- affected readings (65 % weight) — any missing value, duplicate timestamp,
+  out-of-range value or sampling gap
 - sampling gaps beyond 2.5× the expected interval (15 %)
-- out-of-range values against engineering plausibility bounds (10 %)
-- staleness of the latest reading (10 %)
+- out-of-range values (10 %)
+- missing sensor values (5 %)
+- staleness of the latest reading (5 %)
 
-The result is shown in the topbar (`DATA OK|DEGRADED|POOR xx%`). A low score is
-a reason to inspect sensors, not a failure prediction.
+Because a defective reading counts as affected, a sensor that drops every other
+sample cannot hide behind a large clean window. The result is shown in the
+topbar (`DATA OK|DEGRADED|POOR xx%`). A low score is a reason to inspect
+sensors, not a failure prediction.
+
+### Controlled sensor-fault injection
+
+The simulator can emit deliberate defects so the pipeline can be demonstrated
+without waiting for a real sensor to fail:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/sim/faults \
+  -H "Content-Type: application/json" \
+  -H "X-Role: engineer" \
+  -d '{"rate": 0.05}'
+```
+
+- `rate` is the probability that a reading is faulty (0 to 1).
+- Fault kinds are missing value, duplicated timestamp and out-of-range spike,
+  chosen at random and recorded in `quality_fault`.
+- `GET /api/sim/faults` returns the current rate and imputation counters.
+- Models never see `None`: `backend/imputation.py` replaces missing values with
+  the last known good value and records `imputed_fields` on the reading.
+- Raw readings feed `/api/data-quality`; cleaned readings feed the twin, models
+  and charts. Both are visible, so imputation is never silent.
+- Set `NEXUS_SIM_FAULT_RATE=0.05` to start with injection enabled.
+
+The default is `0` (clean telemetry). Reset (`POST /api/reset`) clears the
+fault rate counters and imputation state.
 
 ## Security notes
 

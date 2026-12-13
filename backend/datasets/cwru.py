@@ -27,6 +27,9 @@ def _to_binary(label):
     return 0 if str(label).strip().lower() in NORMAL_LABELS else 1
 
 
+METADATA_COLS = {"file", "label", "severity", "fault_type"}
+
+
 def evaluate(path, feature_cols=None, label_col="fault"):
     df = load(path).reset_index(drop=True)
     if df.empty:
@@ -40,7 +43,9 @@ def evaluate(path, feature_cols=None, label_col="fault"):
 
     if feature_cols is None:
         feature_cols = [
-            c for c in df.select_dtypes(include=[np.number]).columns if c != label_col
+            c
+            for c in df.select_dtypes(include=[np.number]).columns
+            if c != label_col and c not in METADATA_COLS
         ]
     if not feature_cols:
         return {"error": "no numeric feature columns", "rows": len(df)}
@@ -61,13 +66,14 @@ def evaluate(path, feature_cols=None, label_col="fault"):
         val = []
         split_strategy = "stratified_fallback (temporal prefix was single-class)"
 
-    model = LogisticRegression(max_iter=1000).fit(X[train], y[train])
+    model = LogisticRegression(max_iter=1000, class_weight="balanced").fit(X[train], y[train])
     pred = model.predict(X[test])
 
     return {
         "rows": len(df),
         "features": feature_cols,
         "label_distribution": {"normal": int((y == 0).sum()), "fault": int((y == 1).sum())},
+        "test_distribution": {"normal": int((y[test] == 0).sum()), "fault": int((y[test] == 1).sum())},
         "split": {
             "strategy": split_strategy,
             "train": len(train),
