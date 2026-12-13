@@ -61,10 +61,18 @@ metrics, method, and limitations.
   `data/real/provenance.json` (sources, citations, extraction, SHA-256).
 - Raw signals remain in `data/raw/` and are not committed.
 - Current honest result: the CWRU logistic baseline reaches F1 ≈ 0.875 with
-  false-alarm rate 0; the IMS linear RUL baseline has a negative skill score
-  versus the naive mean. The IMS result is reported as-is: raw time-domain
-  features do not extrapolate RUL on this run, so a health index and a capped
-  RUL target are the next engineering step.
+  false-alarm rate 0. The IMS RUL baseline uses a causal health index (rolling
+  median of RMS / initial baseline) plus its recent slope, with a log-target
+  linear model and a 70/10/20 chronological split. It reaches RMSE ≈ 332 versus
+  a naive training-mean baseline of ≈ 551 (skill ≈ 0.40). The raw-feature
+  linear model scores skill ≈ 0.08 on the same split, so the health index is
+  doing measurable work.
+- The health index is causal: it uses only past readings, and its baseline is
+  taken from the first ten recordings of each unit. Predictions are clipped to
+  the training RUL range.
+- Remaining limitation: only 71 of the 984 IMS recordings are sampled (every
+  14th), and RUL is approximated in recording intervals. Scoring all 984
+  recordings is a clear next step if finer resolution is needed.
 
 ## 6. Open items before any real deployment
 

@@ -102,15 +102,22 @@ def main():
     if ims_skill is not None:
         if ims_skill <= 0:
             lines.append(
-                f"- IMS baseline skill score={ims_skill:.3f}: the feature-only "
-                "linear model does not beat predicting the training mean. Raw "
-                "time-domain features do not extrapolate RUL on this run; the next "
-                "step is a health index (trend/slope features) and a capped RUL target."
+                f"- IMS baseline skill score={ims_skill:.3f}: the health-index "
+                "model does not beat predicting the training mean on this split. "
+                "Reported as-is; a different health feature or a longer run may be needed."
             )
         else:
+            raw = ims_result.get("raw_feature_baseline") or {}
+            raw_skill = raw.get("skill_score")
             lines.append(
-                f"- IMS baseline skill score={ims_skill:.3f} versus the naive "
-                "training-mean predictor."
+                f"- IMS health-index model skill score={ims_skill:.3f} versus the "
+                "naive training-mean predictor."
+                + (
+                    f" The raw-feature linear baseline scores {raw_skill:.3f} on the "
+                    "same split, so the causal health index is doing real work."
+                    if raw_skill is not None
+                    else ""
+                )
             )
     lines.append("")
 
@@ -120,16 +127,21 @@ def main():
         "- CWRU: logistic regression on time-domain features (RMS, kurtosis,",
         "  crest factor, std, skew), temporal 60/20/20 split by recording,",
         "  stratified fallback if the training prefix is single-class.",
-        "- IMS: linear regression predicting RUL from condition features;",
-        "  identifier/time columns are excluded to avoid target leakage.",
-        "- Metrics: precision/recall/F1/false-alarm-rate and RMSE/MAE.",
+        "- IMS: causal health index (rolling median of RMS divided by the first",
+        "  ten recordings' median) plus its recent slope, log-target linear RUL",
+        "  model, predictions clipped to the training RUL range; 70/10/20",
+        "  chronological split. Raw-feature linear regression is scored on the",
+        "  same split for comparison.",
+        "- Metrics: precision/recall/F1/false-alarm-rate, RMSE/MAE, and skill",
+        "  score versus the naive training-mean predictor.",
         "",
         "## Limitations",
         "",
         "- Baselines are intentionally simple; they are not tuned.",
         "- CWRU recordings are ordered by condition, which limits a pure",
         "  temporal split; the stratified fallback is reported when used.",
-        "- IMS RUL is approximated from sampled recording order.",
+        "- IMS RUL is approximated from sampled recording order; the health",
+        "  index is causal but its baseline uses the first ten recordings.",
         "- No claim is made about performance on the user's pump.",
         "- Real-world validation requires an approved pilot with labelled failures.",
         "",

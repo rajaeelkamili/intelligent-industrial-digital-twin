@@ -1,6 +1,6 @@
 # NEXUS Benchmark Report
 
-Generated: 2026-12-13 12:39 UTC
+Generated: 2026-12-13 12:44 UTC
 
 > Real datasets: CWRU 12k drive-end recordings and NASA/IMS Set 2.
 > Raw signals are not committed; derived features and provenance are.
@@ -59,26 +59,40 @@ File: `data\real\ims_features.csv`
     "std",
     "skew"
   ],
+  "group_column": "bearing",
+  "health_index": {
+    "feature": "rms",
+    "window": 5,
+    "baseline_points": 10,
+    "slope_window": 20,
+    "target_transform": "log1p, predictions clipped to [0, train max RUL]"
+  },
   "split": {
-    "train": 170,
-    "validation": 57,
+    "train": 198,
+    "validation": 29,
     "test": 57
   },
   "metrics": {
-    "rmse": 653.9068104973121,
-    "mae": 642.2669286973385,
+    "rmse": 332.30628964275706,
+    "mae": 293.5635628625697,
     "target_range": [
       0.0,
       980.0
     ],
-    "naive_mean_baseline_rmse": 599.3919,
-    "skill_score": -0.091
+    "naive_mean_baseline_rmse": 550.6447,
+    "skill_score": 0.3965,
+    "validation_rmse": 303.3371
   },
-  "provenance": "NASA IMS bearing run-to-failure CSV; baseline linear regression fit on the training window, scored on the held-out tail"
+  "raw_feature_baseline": {
+    "rmse": 504.39000776763527,
+    "mae": 499.8779902905127,
+    "skill_score": 0.084
+  },
+  "provenance": "NASA IMS bearing run-to-failure CSV; causal health index (rolling median / initial baseline) plus recent slope, log-target linear RUL model scored on the held-out tail"
 }
 ```
 
-Metrics: rmse=653.9068, mae=642.2669, target_range=[0.0, 980.0], naive_mean_baseline_rmse=599.3919, skill_score=-0.0910
+Metrics: rmse=332.3063, mae=293.5636, target_range=[0.0, 980.0], naive_mean_baseline_rmse=550.6447, skill_score=0.3965, validation_rmse=303.3371
 
 ## Provenance
 
@@ -135,22 +149,27 @@ Metrics: rmse=653.9068, mae=642.2669, target_range=[0.0, 980.0], naive_mean_base
 ## Interpretation
 
 - CWRU baseline F1=0.875. With only four normal recordings, the normal class is under-represented; precision/recall are reported per split rather than hidden in an aggregate.
-- IMS baseline skill score=-0.091: the feature-only linear model does not beat predicting the training mean. Raw time-domain features do not extrapolate RUL on this run; the next step is a health index (trend/slope features) and a capped RUL target.
+- IMS health-index model skill score=0.397 versus the naive training-mean predictor. The raw-feature linear baseline scores 0.084 on the same split, so the causal health index is doing real work.
 
 ## Method
 
 - CWRU: logistic regression on time-domain features (RMS, kurtosis,
   crest factor, std, skew), temporal 60/20/20 split by recording,
   stratified fallback if the training prefix is single-class.
-- IMS: linear regression predicting RUL from condition features;
-  identifier/time columns are excluded to avoid target leakage.
-- Metrics: precision/recall/F1/false-alarm-rate and RMSE/MAE.
+- IMS: causal health index (rolling median of RMS divided by the first
+  ten recordings' median) plus its recent slope, log-target linear RUL
+  model, predictions clipped to the training RUL range; 70/10/20
+  chronological split. Raw-feature linear regression is scored on the
+  same split for comparison.
+- Metrics: precision/recall/F1/false-alarm-rate, RMSE/MAE, and skill
+  score versus the naive training-mean predictor.
 
 ## Limitations
 
 - Baselines are intentionally simple; they are not tuned.
 - CWRU recordings are ordered by condition, which limits a pure
   temporal split; the stratified fallback is reported when used.
-- IMS RUL is approximated from sampled recording order.
+- IMS RUL is approximated from sampled recording order; the health
+  index is causal but its baseline uses the first ten recordings.
 - No claim is made about performance on the user's pump.
 - Real-world validation requires an approved pilot with labelled failures.
