@@ -487,6 +487,33 @@ renderer.domElement.addEventListener("click", (ev) => {
 // ---------- periodic refresh ----------
 setInterval(() => { refreshAlerts(); refreshMaint(); }, 3000);
 
+// ---------- infrastructure pills ----------
+async function refreshInfra() {
+  try {
+    const [q, s] = await Promise.all([
+      fetch("/api/data-quality").then((r) => r.json()),
+      fetch("/api/storage/status").then((r) => r.json()),
+    ]);
+    const qp = document.getElementById("qualityPill");
+    if (qp) {
+      const pct = Math.round((q.overall_score ?? 0) * 100);
+      qp.textContent = `DATA ${q.status?.toUpperCase() ?? "?"} ${pct}%`;
+      qp.style.color = q.status === "ok" ? "var(--ok)" : q.status === "degraded" ? "var(--warn)" : "var(--danger)";
+    }
+    const sp = document.getElementById("storagePill");
+    if (sp) {
+      const backend = (s.store?.backend ?? "memory").split(" ")[0].toUpperCase();
+      const bus = (s.event_bus?.backend ?? "memory").toUpperCase();
+      sp.textContent = `STORE ${backend} · BUS ${bus}`;
+      sp.style.color = backend === "INFLUX" ? "var(--ok)" : "var(--muted, #8aa0b8)";
+    }
+  } catch (e) {
+    // keep the UI alive if the API is briefly unavailable
+  }
+}
+refreshInfra();
+setInterval(refreshInfra, 5000);
+
 // ---------- toast on ws alerts ----------
 // patch connect message handling by re-wrapping: already in connect; add toast there
 const _origConnect = connect;

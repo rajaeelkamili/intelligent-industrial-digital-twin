@@ -12,6 +12,17 @@ from pydantic import BaseModel
 from typing import List, Optional, Dict
 
 from backend.config import API_HOST, API_PORT
+from backend.config import (
+    INFLUX_URL,
+    INFLUX_TOKEN,
+    INFLUX_ORG,
+    INFLUX_BUCKET,
+    KAFKA_BOOTSTRAP_SERVERS,
+    KAFKA_TOPIC,
+    NEXUS_STORE_BACKEND,
+    NEXUS_STORE_MAXLEN,
+    NEXUS_EVENT_BUS,
+)
 from backend.data.generator import TelemetryGenerator, EQUIPMENT
 from backend.ml.models import ModelManager
 from backend.ml.fault_diagnosis import diagnose
@@ -30,6 +41,9 @@ from backend.audit import log, recent
 from backend.evaluation import classification_metrics, regression_metrics
 from backend.datasets.cmapss import load_cmapss, evaluate_rul
 from backend.services.recommender import generate_recommendations
+from backend.db.store import create_store
+from backend.streaming.event_bus import create_bus
+from backend.quality import assess_history
 
 # ---------- state ----------
 gen = TelemetryGenerator()
@@ -44,6 +58,22 @@ drift = DriftMonitor()
 clients: List[WebSocket] = []
 alerts: deque = deque(maxlen=100)
 start_time = time.time()
+
+store = create_store(
+    backend=NEXUS_STORE_BACKEND,
+    maxlen=NEXUS_STORE_MAXLEN,
+    influx_config={
+        "url": INFLUX_URL,
+        "token": INFLUX_TOKEN,
+        "org": INFLUX_ORG,
+        "bucket": INFLUX_BUCKET,
+    },
+)
+bus = create_bus(
+    backend=NEXUS_EVENT_BUS,
+    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+    topic=KAFKA_TOPIC,
+)
 
 SCENARIOS = {
     "overheat": {"temperature_delta": 18, "vibration_delta": 0.5, "pressure_delta": 0, "degradation_delta": 0.05},
@@ -89,6 +119,7 @@ async def loop():
         for e, r in tick.items():
             history[e].append(r)
             latest[e] = r
+            store.write(r)
             sensor_health.update(e, {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")})
             pred = compute_predictions(r)
             predictions[e] = pred
@@ -106,6 +137,7 @@ async def loop():
         if drift_result["status"] in ("warning", "drift"):
             log("system", "drift_detected", "plant", drift_result)
         payload = {"type": "tick", "data": snapshot, "ts": time.time(), "alerts": new_alerts, "drift": drift_result}
+        bus.publish({"type": "tick", "ts": payload["ts"], "data": snapshot, "alerts": new_alerts})
         await broadcast(payload)
         await asyncio.sleep(1.0)
 
@@ -135,6 +167,7 @@ async def lifespan(app: FastAPI):
                 }
                 history[aid].append(r)
                 latest[aid] = r
+                store.write(r)
                 predictions[aid] = compute_predictions(r)
         except Exception:
             pass
@@ -146,10 +179,12 @@ async def lifespan(app: FastAPI):
         for e, r in t.items():
             history[e].append(r)
             latest[e] = r
+            store.write(r)
             predictions[e] = compute_predictions(r)
     task = asyncio.create_task(loop())
     yield
     task.cancel()
+    bus.close()
 
 
 app = FastAPI(title="NEXUS Industrial Digital Twin", version="1.0.0", lifespan=lifespan)
@@ -201,6 +236,23 @@ def get_history(equipment_id: str, limit: int = 120):
         return []
     data = list(history[equipment_id])
     return data[-limit:]
+
+
+@app.get("/api/storage/history/{equipment_id}")
+def get_stored_history(equipment_id: str, limit: int = 120):
+    return {"equipment_id": equipment_id, "readings": store.query(equipment_id, limit)}
+
+
+@app.get("/api/storage/status")
+def storage_status():
+    from backend.db import pg
+
+    return {"store": store.status(), "event_bus": bus.status(), "postgres": pg.status()}
+
+
+@app.get("/api/data-quality")
+def data_quality(expected_interval: float = 1.0):
+    return assess_history(history, expected_interval=expected_interval)
 
 
 @app.get("/api/predictions/{equipment_id}")
@@ -417,11 +469,7 @@ def reset(request: Request = None):
     gen.reset()
     for e in EQUIPMENT:
         history[e].clear()
-    alerts.clear()
-    return {"status": "reset"}
-    gen.reset()
-    for e in EQUIPMENT:
-        history[e].clear()
+    store.clear()
     alerts.clear()
     return {"status": "reset"}
 
@@ -516,3 +564,9 @@ app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 @app.get("/")
 def index():
     return FileResponse(os.path.join(FRONTEND, "index.html"))
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("backend.main:app", host=API_HOST, port=API_PORT)

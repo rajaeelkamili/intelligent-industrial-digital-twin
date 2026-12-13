@@ -37,6 +37,10 @@ real-world performance is claimed anywhere in the project.
 | Engineering report | `/api/report` | live |
 | Dataset benchmarks | CWRU + NASA IMS evaluators | live |
 | MQTT ingestion | `backend/iot/mqtt_ingestion.py` | optional |
+| Telemetry store | in-memory + optional InfluxDB | live |
+| Event bus | optional Kafka, in-memory counters | live |
+| Data quality | gaps/duplicates/missing/range/stale | live |
+| PostgreSQL audit/registry | `backend/db/pg.py` | optional |
 | Kafka / InfluxDB / PostgreSQL | `docker-compose.yml` + env | optional |
 
 ## Quick start
@@ -70,6 +74,9 @@ python -m pytest -q
 | `GET /api/benchmarks/cwru?path=...` | CWRU fault-detection baseline |
 | `GET /api/benchmarks/ims?path=...` | NASA IMS RUL baseline |
 | `GET /api/datasets/load?path=...` | generic CSV baseline |
+| `GET /api/storage/status` | store / bus / PostgreSQL status |
+| `GET /api/storage/history/{id}?limit=` | readings from the bounded store |
+| `GET /api/data-quality` | missing, duplicates, gaps, range, staleness |
 | `POST /api/reset` | reset simulator (role-checked) |
 | `WS /ws` | live telemetry stream |
 
