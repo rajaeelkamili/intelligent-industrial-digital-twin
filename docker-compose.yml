@@ -1,4 +1,5 @@
 version: "3.9"
+
 services:
   backend:
     build: .
@@ -6,8 +7,22 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      NEXUS_STORE_BACKEND: influx
+      NEXUS_EVENT_BUS: kafka
+      NEXUS_PG_DSN: postgresql://nexus:nexus@postgres:5432/nexus
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_TOKEN: dev-token
+      MQTT_BROKER: mosquitto
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     volumes:
       - ./data:/app/data
+    depends_on:
+      - influxdb
+      - postgres
+      - mosquitto
+      - kafka
+
   influxdb:
     image: influxdb:2.7
     ports:
@@ -18,18 +33,47 @@ services:
       - DOCKER_INFLUXDB_INIT_PASSWORD=adminpassword
       - DOCKER_INFLUXDB_INIT_ORG=industrial
       - DOCKER_INFLUXDB_INIT_BUCKET=sensors
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=dev-token
+    volumes:
+      - influx-data:/var/lib/influxdb2
+
+  postgres:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=nexus
+      - POSTGRES_PASSWORD=nexus
+      - POSTGRES_DB=nexus
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   mosquitto:
     image: eclipse-mosquitto:2
     ports:
       - "1883:1883"
+    volumes:
+      - ./infra/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
   kafka:
     image: bitnami/kafka:3.7
     ports:
       - "9092:9092"
+      - "9094:9094"
     environment:
       - KAFKA_CFG_NODE_ID=0
       - KAFKA_CFG_PROCESS_ROLES=controller,broker
-      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
-      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://localhost:9092
-      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@localhost:9093
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
       - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+
+volumes:
+  influx-data:
+  pg-data:

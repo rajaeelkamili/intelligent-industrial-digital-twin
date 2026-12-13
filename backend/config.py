@@ -17,3 +17,14 @@ INFLUX_URL = os.getenv("INFLUX_URL", "http://localhost:8086")
 INFLUX_TOKEN = os.getenv("INFLUX_TOKEN", "dev-token")
 INFLUX_ORG = os.getenv("INFLUX_ORG", "industrial")
 INFLUX_BUCKET = os.getenv("INFLUX_BUCKET", "sensors")
+
+# Retention / storage
+NEXUS_STORE_BACKEND = os.getenv("NEXUS_STORE_BACKEND", "memory").lower()
+NEXUS_STORE_MAXLEN = int(os.getenv("NEXUS_STORE_MAXLEN", "20000"))
+
+# Event streaming
+NEXUS_EVENT_BUS = os.getenv("NEXUS_EVENT_BUS", "memory").lower()
+
+# API security
+NEXUS_API_KEY = os.getenv("NEXUS_API_KEY", "")
+
