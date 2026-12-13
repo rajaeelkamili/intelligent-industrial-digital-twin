@@ -3,7 +3,7 @@ __pycache__/
 .env
 node_modules/
 dist/
-data/
-generated/
+/data/
+/generated/
 .pytest_cache/
 .venv/
