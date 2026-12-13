@@ -16,7 +16,7 @@ benchmarks. They are decision-support components, not certified safety systems.
 | RUL (live) | Linear regression on degradation | degradation index | RUL hours + conformal interval | synthetic degradation curve |
 | Fault diagnosis | Rule-based | 4 signals + anomaly score | ranked fault hypotheses | deterministic |
 | Health index (live) | Causal rolling median + slope | vibration | 0..∞ normalised index + status | heuristic thresholds |
-| CWRU benchmark | Logistic regression | RMS, kurtosis, crest, std, skew | fault / normal | real CWRU recordings |
+| CWRU benchmark | Standardised logistic regression | time-domain + FFT band features | fault / normal | real CWRU recordings |
 | IMS benchmark | Linear regression on causal health index + slope, log target | derived features | RUL | real IMS Set 2 recordings |
 
 ## 3. Training data
@@ -39,14 +39,15 @@ Protocol: temporal split, metrics computed on the held-out tail. Full details in
 
 | Benchmark | Model | Result |
 | --- | --- | --- |
-| CWRU fault detection | logistic regression, class-balanced | precision 1.000, recall 0.778, F1 0.875, false-alarm rate 0.000 |
-| IMS RUL | causal health index + slope, log target | RMSE 332.3, MAE 293.6, skill 0.397 vs naive mean |
-| IMS RUL | raw-feature linear (comparison) | RMSE 504.4, MAE 499.9, skill 0.084 |
+| CWRU fault detection | standardised logistic regression, class-balanced | precision 1.000, recall 1.000, F1 1.000, false-alarm rate 0.000 |
+| IMS RUL | causal health index + slope, log target | RMSE 331.0, MAE 289.4, skill 0.399 vs naive mean |
+| IMS RUL | raw-feature linear (comparison) | RMSE 940.8, MAE 811.4, skill -0.709 |
 | IMS early warning | first causal health-index crossing, 99th percentile of train | alarm 2.14 days before end of run (bearing 1, documented failure) |
 
 The CWRU split falls back to stratified sampling because recordings are grouped
-by condition; this is reported, not hidden. The IMS result uses a 70/10/20
-chronological split and predictions clipped to the training RUL range.
+by condition; this is reported, not hidden. The perfect small-sample score is
+not a field claim. The IMS result uses a 70/10/20 chronological split and
+predictions clipped to the training RUL range.
 
 ## 5. Known limitations
 

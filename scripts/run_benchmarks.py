@@ -98,7 +98,9 @@ def main():
         lines.append(
             f"- CWRU baseline F1={cwru_f1:.3f}. With only four normal recordings, "
             "the normal class is under-represented; precision/recall are reported "
-            "per split rather than hidden in an aggregate."
+            "per split rather than hidden in an aggregate. A perfect score on 40 "
+            "recordings with a single normal test sample is a small-sample result, "
+            "not evidence of field performance."
         )
     if ims_skill is not None:
         if ims_skill <= 0:
@@ -140,9 +142,11 @@ def main():
     lines += [
         "## Method",
         "",
-        "- CWRU: logistic regression on time-domain features (RMS, kurtosis,",
-        "  crest factor, std, skew), temporal 60/20/20 split by recording,",
-        "  stratified fallback if the training prefix is single-class.",
+        "- CWRU: standardised logistic regression on time-domain features (RMS,",
+        "  kurtosis, crest factor, std, skew) plus a spectral centroid, dominant",
+        "  frequency and six normalised FFT band energies; temporal 60/20/20",
+        "  split by recording, stratified fallback if the training prefix is",
+        "  single-class.",
         "- IMS: causal health index (rolling median of RMS divided by the first",
         "  ten recordings' median) plus its recent slope, log-target linear RUL",
         "  model, predictions clipped to the training RUL range; 70/10/20",

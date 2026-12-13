@@ -24,6 +24,8 @@ def test_real_cwru_scores_and_excludes_metadata():
     assert result["metrics"]["f1"] >= 0.5
     assert "severity" not in result["features"]
     assert "fault" not in result["features"]
+    assert "spec_centroid" in result["features"]
+    assert "band1" in result["features"]
 
 
 @pytest.mark.skipif(not os.path.exists(IM), reason="real IMS features not prepared")
