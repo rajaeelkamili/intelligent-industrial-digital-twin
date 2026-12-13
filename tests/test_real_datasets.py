@@ -31,5 +31,7 @@ def test_real_ims_scores_and_excludes_identifiers():
     result = evaluate_rul(IM)
     assert result["rows"] > 20
     assert result["metrics"]["rmse"] >= 0.0
+    assert result["metrics"]["skill_score"] >= 0.0
     assert "bearing" not in result["features"]
     assert "rul" not in result["features"]
+    assert result["health_index"]["feature"] == "rms"
