@@ -70,6 +70,12 @@ metrics, method, and limitations.
 - The health index is causal: it uses only past readings, and its baseline is
   taken from the first ten recordings of each unit. Predictions are clipped to
   the training RUL range.
+- Early warning: the alarm threshold is the 99th percentile of the training
+  health index; the lead time is measured from the first causal crossing to the
+  end of the run. For IMS Set 2 bearing 1 (the documented failure), the first
+  alarm occurs 2.14 days before the end of the run. Only bearing 1 has a
+  documented failure, so no lead time or false-alarm claim is made for the
+  other bearings.
 - Remaining limitation: only 71 of the 984 IMS recordings are sampled (every
   14th), and RUL is approximated in recording intervals. Scoring all 984
   recordings is a clear next step if finer resolution is needed.

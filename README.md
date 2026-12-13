@@ -27,6 +27,7 @@ real-world performance is claimed anywhere in the project.
 | Fault diagnosis | `backend/ml/fault_diagnosis.py` | live |
 | Failure prediction | RandomForest + XGBoost ensemble | live |
 | RUL + uncertainty | conformal interval | live |
+| Early warning | first causal health-index crossing, lead time in days | benchmark |
 | Sensor health | `backend/sensor_health.py` | live |
 | Recommendations | rule + risk fusion | live |
 | Energy analysis | `backend/main.py` energy endpoints | live |

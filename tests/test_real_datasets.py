@@ -35,3 +35,8 @@ def test_real_ims_scores_and_excludes_identifiers():
     assert "bearing" not in result["features"]
     assert "rul" not in result["features"]
     assert result["health_index"]["feature"] == "rms"
+    warning = result["early_warning"]
+    assert warning["evaluated"] is True
+    assert warning["detected"] is True
+    assert warning["lead_days"] > 0
+    assert warning["threshold"] > 1.0
