@@ -42,6 +42,7 @@ from backend.audit import log, recent
 from backend.evaluation import classification_metrics, regression_metrics
 from backend.datasets.cmapss import load_cmapss, evaluate_rul
 from backend.services.recommender import generate_recommendations
+from backend.alerting import AlertGate
 from backend.db.store import create_store
 from backend.streaming.event_bus import create_bus
 from backend.quality import assess_history
@@ -62,6 +63,7 @@ replay = ReplayController(history)
 drift = DriftMonitor()
 clients: List[WebSocket] = []
 alerts: deque = deque(maxlen=100)
+alert_gate = AlertGate(cooldown_seconds=120.0)
 start_time = time.time()
 
 store = create_store(
@@ -134,10 +136,15 @@ async def loop():
             diagnoses[e] = diag
             snapshot[e] = {"reading": r, "prediction": pred, "diagnosis": diag, "sensor_health": sensor_health.assess(e, {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")})}
             if pred["is_anomaly"] or pred["failure_probability"] > 0.6:
-                a = {"ts": time.time(), "equipment_id": e, "type": "ANOMALY" if pred["is_anomaly"] else "HIGH_RISK",
-                     "message": f"{e}: failure prob {(pred['failure_probability']*100):.1f}%, anomaly score {pred['anomaly_score']}"}
-                alerts.appendleft(a)
-                new_alerts.append(a)
+                kind = "ANOMALY" if pred["is_anomaly"] else "HIGH_RISK"
+                now = time.time()
+                # One alert per asset and kind per cooldown window. Emitting an
+                # alert every second would bury the operator and inflate the log.
+                if alert_gate.allow(e, kind, now=now):
+                    a = {"ts": now, "equipment_id": e, "type": kind,
+                         "message": f"{e}: failure prob {(pred['failure_probability']*100):.1f}%, anomaly score {pred['anomaly_score']}"}
+                    alerts.appendleft(a)
+                    new_alerts.append(a)
         # drift check
         feats = [[r.get("temperature", 0), r.get("vibration", 0), r.get("pressure", 0), r.get("energy", 0)] for r in [latest[e] for e in EQUIPMENT]]
         drift_result = drift.check(feats)
@@ -525,6 +532,7 @@ def reset(request: Request = None):
     imputer.clear()
     store.clear()
     alerts.clear()
+    alert_gate.clear()
     return {"status": "reset"}
 
 

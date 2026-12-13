@@ -138,6 +138,13 @@ curl -X POST http://127.0.0.1:8000/api/sim/faults \
 The default is `0` (clean telemetry). Reset (`POST /api/reset`) clears the
 fault rate counters and imputation state.
 
+## Alerts
+
+`backend/alerting.py` de-duplicates alerts: at most one alert per asset and kind
+(ANOMALY, HIGH_RISK) per 120-second window. Without this, a persistent condition
+would write one alert per simulator tick and bury the operator. `/api/alerts`
+returns the most recent 40, and `POST /api/reset` clears the cooldown state.
+
 ## Security notes
 
 - Set `NEXUS_API_KEY` before exposing the API beyond localhost.
