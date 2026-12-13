@@ -32,9 +32,14 @@ def regression_metrics(y_true, y_pred):
 
 
 def early_warning_lead_times(alert_times, failure_times):
+    """Lead time between the *first* alarm of a run and the failure.
+
+    Using the first alarm is what matters operationally: a later repeat alarm
+    must not be allowed to shrink the warning window.
+    """
     leads = []
     for f in failure_times:
         prior = [a for a in alert_times if a < f]
         if prior:
-            leads.append(f - max(prior))
+            leads.append(f - min(prior))
     return float(np.median(leads)) if leads else 0.0

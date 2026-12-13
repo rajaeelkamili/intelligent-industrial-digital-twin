@@ -42,6 +42,7 @@ Protocol: temporal split, metrics computed on the held-out tail. Full details in
 | CWRU fault detection | logistic regression, class-balanced | precision 1.000, recall 0.778, F1 0.875, false-alarm rate 0.000 |
 | IMS RUL | causal health index + slope, log target | RMSE 332.3, MAE 293.6, skill 0.397 vs naive mean |
 | IMS RUL | raw-feature linear (comparison) | RMSE 504.4, MAE 499.9, skill 0.084 |
+| IMS early warning | first causal health-index crossing, 99th percentile of train | alarm 2.14 days before end of run (bearing 1, documented failure) |
 
 The CWRU split falls back to stratified sampling because recordings are grouped
 by condition; this is reported, not hidden. The IMS result uses a 70/10/20
@@ -53,6 +54,9 @@ chronological split and predictions clipped to the training RUL range.
 - Only 4 normal CWRU recordings are used; the normal class is under-represented.
 - IMS RUL resolution is coarse (every 14th recording) and sampled files may
   miss short precursor events.
+- IMS lead time is evaluated only for bearing 1, the documented failure in Set
+  2; the other bearings have no ground-truth failure time, so no lead-time or
+  false-alarm claim is made for them.
 - Health-index thresholds (1.15, 1.50) are heuristics to calibrate per asset.
 - No vibration spectral features (FFT, envelope) are used yet.
 - No domain adaptation, no concept-drift retraining loop, no certified

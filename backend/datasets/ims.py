@@ -26,6 +26,67 @@ GROUP_CANDIDATES = ("bearing", "asset_id", "equipment_id", "unit", "machine")
 HI_WINDOW = 5
 BASELINE_POINTS = 10
 SLOPE_WINDOW = 20
+# IMS Set 2 documentation: the run ended when bearing 1 reached failure. The
+# other bearings may be worn but did not fail, so no lead time is claimed for
+# them. Override with ``failed_units`` for a different dataset.
+DEFAULT_FAILED_UNITS = {1}
+ALARM_QUANTILE = 0.99
+IMS_STEP_MINUTES = 10  # one recording every 10 minutes
+SAMPLED_EVERY = 14  # recordings are sampled every 14th in data/real
+
+
+def _early_warning(df, hi, group_col, train, threshold, failed_units,
+                   sampled_every=SAMPLED_EVERY):
+    if group_col is None or not failed_units:
+        return {
+            "evaluated": False,
+            "reason": "no failed-unit metadata for this dataset",
+        }
+
+    units = []
+    for unit, group in df.groupby(group_col, sort=False):
+        if unit not in failed_units:
+            continue
+        ordered = group.sort_index()
+        values = hi[ordered.index.to_numpy()]
+        last_pos = len(values) - 1
+        alarms = np.where(values >= threshold)[0]
+        alarm_pos = int(alarms[0]) if len(alarms) else None
+        lead_steps = (last_pos - alarm_pos) if alarm_pos is not None else None
+        units.append(
+            {
+                "unit": unit,
+                "alarm": alarm_pos is not None,
+                "alarm_step": alarm_pos,
+                "lead_steps": lead_steps,
+                "lead_minutes": (
+                    lead_steps * sampled_every * IMS_STEP_MINUTES
+                    if lead_steps is not None
+                    else None
+                ),
+            }
+        )
+
+    detected = [u for u in units if u["alarm"]]
+    leads = [u["lead_steps"] for u in detected if u["lead_steps"] is not None]
+    return {
+        "evaluated": True,
+        "threshold": round(float(threshold), 4),
+        "threshold_source": (
+            f"{int(ALARM_QUANTILE * 100)}th percentile of the training health index"
+        ),
+        "units": units,
+        "detected": bool(detected),
+        "median_lead_steps": float(np.median(leads)) if leads else None,
+        "lead_days": round(float(np.median(leads)) * sampled_every * IMS_STEP_MINUTES / 1440, 2)
+        if leads
+        else None,
+        "note": (
+            "Lead time is measured from the first threshold crossing to the "
+            "last recording of the run, using only past data. It is reported "
+            "for the documented failed unit only."
+        ),
+    }
 
 
 def load(path):
@@ -78,7 +139,8 @@ def _raw_baseline(df, feats, rul_col, train, test, y):
         return None
 
 
-def evaluate_rul(path, feature_col=None, rul_col="rul", group_col=None):
+def evaluate_rul(path, feature_col=None, rul_col="rul", group_col=None,
+                 failed_units=DEFAULT_FAILED_UNITS):
     df = load(path).reset_index(drop=True)
     if df.empty:
         return {"error": "empty dataset", "rows": 0}
@@ -131,6 +193,11 @@ def evaluate_rul(path, feature_col=None, rul_col="rul", group_col=None):
             1.0 - (raw_metrics["rmse"] / baseline_rmse) if baseline_rmse > 0 else 0.0, 4
         )
 
+    alarm_threshold = float(np.quantile(hi[train], ALARM_QUANTILE))
+    early_warning = _early_warning(
+        df, hi, group_col, train, alarm_threshold, failed_units
+    )
+
     return {
         "rows": len(df),
         "features": feats,
@@ -145,9 +212,11 @@ def evaluate_rul(path, feature_col=None, rul_col="rul", group_col=None):
         "split": {"train": len(train), "validation": len(val), "test": len(test)},
         "metrics": metrics,
         "raw_feature_baseline": raw_metrics,
+        "early_warning": early_warning,
         "provenance": (
             "NASA IMS bearing run-to-failure CSV; causal health index "
             "(rolling median / initial baseline) plus recent slope, log-target "
-            "linear RUL model scored on the held-out tail"
+            "linear RUL model scored on the held-out tail; early warning uses "
+            "the first causal threshold crossing"
         ),
     }

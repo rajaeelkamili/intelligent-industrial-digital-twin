@@ -93,6 +93,7 @@ def main():
     ]
     cwru_f1 = cwru_result.get("metrics", {}).get("f1")
     ims_skill = ims_result.get("metrics", {}).get("skill_score")
+    warning = ims_result.get("early_warning") or {}
     if cwru_f1 is not None:
         lines.append(
             f"- CWRU baseline F1={cwru_f1:.3f}. With only four normal recordings, "
@@ -119,6 +120,21 @@ def main():
                     else ""
                 )
             )
+    if warning.get("evaluated"):
+        if warning.get("detected") and warning.get("lead_days") is not None:
+            unit = next((u for u in warning.get("units", []) if u.get("alarm")), {})
+            lines.append(
+                f"- IMS early warning: the documented failed unit first crossed the "
+                f"alarm threshold ({warning.get('threshold')}) at step "
+                f"{unit.get('alarm_step')}, giving "
+                f"{warning['lead_days']:.2f} days of lead time before the end of the run "
+                "(threshold = 99th percentile of the training health index)."
+            )
+        else:
+            lines.append(
+                "- IMS early warning: no threshold crossing was detected for the "
+                "documented failed unit. Reported as a missed detection, not hidden."
+            )
     lines.append("")
 
     lines += [
@@ -132,8 +148,11 @@ def main():
         "  model, predictions clipped to the training RUL range; 70/10/20",
         "  chronological split. Raw-feature linear regression is scored on the",
         "  same split for comparison.",
-        "- Metrics: precision/recall/F1/false-alarm-rate, RMSE/MAE, and skill",
-        "  score versus the naive training-mean predictor.",
+        "- Early warning: alarm when the causal health index exceeds the 99th",
+        "  percentile of the training window; lead time is measured from the",
+        "  first crossing to the end of the run for the documented failed unit.",
+        "- Metrics: precision/recall/F1/false-alarm-rate, RMSE/MAE, skill",
+        "  score versus the naive training-mean predictor, and lead time in days.",
         "",
         "## Limitations",
         "",
@@ -142,6 +161,9 @@ def main():
         "  temporal split; the stratified fallback is reported when used.",
         "- IMS RUL is approximated from sampled recording order; the health",
         "  index is causal but its baseline uses the first ten recordings.",
+        "- IMS lead time is reported only for bearing 1, the documented failure",
+        "  in Set 2. The other bearings have no ground-truth failure time here, so",
+        "  no lead time or false-alarm claim is made for them.",
         "- No claim is made about performance on the user's pump.",
         "- Real-world validation requires an approved pilot with labelled failures.",
         "",
