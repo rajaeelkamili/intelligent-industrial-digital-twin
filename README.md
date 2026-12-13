@@ -1,5 +1,7 @@
 # NEXUS — Intelligent Industrial Digital Twin Platform
 
+> **Status: work in progress.** Telemetry is simulated, and the models are trained on generated or public benchmark data (C-MAPSS loader included). It is a platform skeleton, not a deployed system. `backend/data/generator.py` must be present for the backend to start.
+
 Industrial AI · IoT · Applied Machine Learning
 
 An intelligent digital twin platform that creates a virtual representation of an industrial environment by combining real-time IoT data, machine learning models, and predictive analytics.
