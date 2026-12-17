@@ -127,7 +127,7 @@ function animate() {
   camera.position.x = Math.cos(angle) * 9;
   camera.position.z = Math.sin(angle) * 9;
   camera.position.y = 4 + Math.sin(angle * 0.5) * 0.6;
-  camera.lookAt(0, 0.2, 0);
+  camera.lookAt(0, -1.6, 0); // keeps the machines above the bottom panels
 
   // update machine visuals from latest
   EQUIP.forEach((name) => {
@@ -309,7 +309,7 @@ function connect() {
       if (alerts > 0) alertCountEl.classList.add("warn"); else alertCountEl.classList.remove("warn");
       if (msg.data && msg.drift) {
         const dp = document.getElementById("driftPill");
-        dp.textContent = `DRIFT ${msg.drift.status.toUpperCase()} (${msg.drift.psi})`;
+        dp.textContent = `DATA DRIFT: ${msg.drift.status.toUpperCase()} (PSI ${Number(msg.drift.psi).toFixed(2)})`;
         dp.style.color = msg.drift.status === "ok" ? "var(--ok)" : (msg.drift.status === "warning" ? "var(--warn)" : "var(--danger)");
       }
       refreshRecs();
