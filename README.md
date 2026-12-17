@@ -17,6 +17,10 @@ The reference asset is a **centrifugal pump** (rotating machinery). The live
 telemetry in this repository is **simulated** and labelled as such. No
 real-world performance is claimed anywhere in the project.
 
+![NEXUS dashboard: 3D twin, vitals, predictions and scenario simulation](docs/screenshots/dashboard.webp)
+
+*Simulated telemetry, captured shortly after a plant reset.*
+
 ## What is implemented
 
 | Area | Module | Status |
