@@ -49,6 +49,7 @@ const COLORS = { "Pump-A": 0x4df3ff, "Turbine-B": 0xff6ad5, "Compressor-C": 0x5c
 
 let latest = {};
 let healthIndex = {};
+let lastRecsAt = 0;
 let history = { energy: [] };
 const energyBuf = { "Pump-A": [], "Turbine-B": [], "Compressor-C": [], "Generator-D": [] };
 
@@ -278,6 +279,52 @@ function drawEnergy() {
   });
 }
 
+// ---------- health index trend ----------
+const hiCanvas = document.getElementById("hiChart");
+const hiCtx = hiCanvas.getContext("2d");
+const hiBuf = {};
+EQUIP.forEach((n) => { hiBuf[n] = []; });
+const HI_WATCH = 1.15;
+const HI_DEGRADE = 1.5;
+
+function drawHealthTrend() {
+  const w = hiCanvas.width, h = hiCanvas.height;
+  hiCtx.clearRect(0, 0, w, h);
+  hiCtx.fillStyle = "rgba(6,9,18,0.4)";
+  hiCtx.fillRect(0, 0, w, h);
+  const values = Object.values(hiBuf).flat();
+  if (values.length < 2) return;
+  const lo = Math.min(0.95, ...values) - 0.03;
+  const hi = Math.max(1.58, ...values) + 0.03;
+  const yOf = (v) => h - ((v - lo) / (hi - lo)) * (h - 8) - 4;
+  [[HI_WATCH, "#f5b544"], [HI_DEGRADE, "#ff5d7a"]].forEach(([v, color]) => {
+    if (v < lo || v > hi) return;
+    hiCtx.strokeStyle = color;
+    hiCtx.globalAlpha = 0.45;
+    hiCtx.setLineDash([3, 4]);
+    hiCtx.lineWidth = 1;
+    hiCtx.beginPath();
+    hiCtx.moveTo(0, yOf(v));
+    hiCtx.lineTo(w, yOf(v));
+    hiCtx.stroke();
+    hiCtx.setLineDash([]);
+    hiCtx.globalAlpha = 1;
+  });
+  EQUIP.forEach((name) => {
+    const buf = hiBuf[name];
+    if (buf.length < 2) return;
+    hiCtx.strokeStyle = cssColor(COLORS[name]);
+    hiCtx.lineWidth = 1.6;
+    hiCtx.beginPath();
+    buf.forEach((v, i) => {
+      const x = (i / (buf.length - 1)) * (w - 10) + 5;
+      const y = yOf(v);
+      if (i === 0) hiCtx.moveTo(x, y); else hiCtx.lineTo(x, y);
+    });
+    hiCtx.stroke();
+  });
+}
+
 // ---------- websocket ----------
 let ws;
 function connect() {
@@ -312,7 +359,10 @@ function connect() {
         dp.textContent = `DATA DRIFT: ${msg.drift.status.toUpperCase()} (PSI ${Number(msg.drift.psi).toFixed(2)})`;
         dp.style.color = msg.drift.status === "ok" ? "var(--ok)" : (msg.drift.status === "warning" ? "var(--warn)" : "var(--danger)");
       }
-      refreshRecs();
+      if (Date.now() - lastRecsAt > 5000) {
+        lastRecsAt = Date.now();
+        refreshRecs();
+      }
     }
   };
 }
@@ -401,7 +451,9 @@ document.getElementById("replayReset").addEventListener("click", async () => {
 
 document.getElementById("resetBtn").addEventListener("click", async () => {
   await fetch("/api/reset", { method: "POST" });
-  EQUIP.forEach((e) => { energyBuf[e] = []; });
+  EQUIP.forEach((e) => { energyBuf[e] = []; hiBuf[e] = []; });
+  drawEnergy();
+  drawHealthTrend();
   faultEl.value = 0;
   document.getElementById("faultRateV").textContent = "0";
   document.getElementById("simout").textContent = "Plant reset.";
@@ -540,6 +592,12 @@ async function refreshInfra() {
     if (hp && h) {
       healthIndex = h;
       if (Object.keys(latest).length) renderVitals();
+      Object.entries(h).forEach(([name, v]) => {
+        if (v.health_index == null || !hiBuf[name]) return;
+        hiBuf[name].push(v.health_index);
+        if (hiBuf[name].length > 120) hiBuf[name].shift();
+      });
+      drawHealthTrend();
       const entries = Object.entries(h).filter(([, v]) => v.health_index != null);
       if (entries.length) {
         const [worstName, worst] = entries.reduce((a, b) => (b[1].health_index > a[1].health_index ? b : a));

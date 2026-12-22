@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Intelligent Industrial Digital Twin — Command Nexus</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
   <script type="importmap">
   {
     "imports": {
@@ -40,6 +40,14 @@
       <div id="vitals"></div>
     </aside>
 
+    <div class="hi-hud">
+      <div class="hi-head">
+        <span>HEALTH INDEX TREND</span>
+        <span class="hilegend">watch 1.15 · degrading 1.50</span>
+      </div>
+      <canvas id="hiChart" width="520" height="90"></canvas>
+    </div>
+
     <aside class="panel right">
       <h3>PREDICTIONS</h3>
       <div id="preds"></div>
@@ -62,24 +70,26 @@
       </div>
       <div class="controls">
         <h3>SCENARIO SIMULATION</h3>
-        <label>Target <select id="simTarget"><option value="">ALL</option></select></label>
-        <label>ΔTemp <input type="range" id="dT" min="-10" max="20" value="0"><span id="dTv">0</span></label>
-        <label>ΔVib <input type="range" id="dV" min="-2" max="4" step="0.1" value="0"><span id="dVv">0</span></label>
-        <label>ΔPress <input type="range" id="dP" min="-2" max="2" step="0.1" value="0"><span id="dPv">0</span></label>
-        <label>ΔDeg <input type="range" id="dD" min="0" max="0.5" step="0.01" value="0"><span id="dDv">0</span></label>
-        <label>Sensor fault rate <input type="range" id="faultRate" min="0" max="0.5" step="0.01" value="0"><span id="faultRateV">0</span></label>
-        <div id="presets" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-        <button id="runSim">RUN SIMULATION</button>
-        <button id="resetBtn">RESET PLANT</button>
+        <div class="control-grid">
+          <label>Target <select id="simTarget"><option value="">ALL</option></select></label>
+          <label>ΔTemp <input type="range" id="dT" min="-10" max="20" value="0"><span id="dTv">0</span></label>
+          <label>ΔVib <input type="range" id="dV" min="-2" max="4" step="0.1" value="0"><span id="dVv">0</span></label>
+          <label>ΔPress <input type="range" id="dP" min="-2" max="2" step="0.1" value="0"><span id="dPv">0</span></label>
+          <label>ΔDeg <input type="range" id="dD" min="0" max="0.5" step="0.01" value="0"><span id="dDv">0</span></label>
+          <label>Sensor fault rate <input type="range" id="faultRate" min="0" max="0.5" step="0.01" value="0"><span id="faultRateV">0</span></label>
+          <div id="presets" class="presets"></div>
+          <button id="runSim">RUN SIMULATION</button>
+          <button id="resetBtn">RESET PLANT</button>
+        </div>
       </div>
       <div class="simout" id="simout">Run a simulation to see projected impact.</div>
-      <div class="controls replay" style="grid-column:1/-1">
+      <div class="replay">
         <h3>HISTORICAL REPLAY</h3>
         <label>Asset <select id="replayAsset"></select></label>
         <button id="replayLoad">LOAD</button>
         <button id="replayStep">STEP</button>
         <button id="replayReset">RESET</button>
-        <span id="replayProgress" style="font-size:11px;color:var(--muted)"></span>
+        <span id="replayProgress">Replay idle.</span>
       </div>
     </section>
 
@@ -100,6 +110,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/app.js?v=5"></script>
 </body>
 </html>

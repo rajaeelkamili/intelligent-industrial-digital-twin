@@ -51,7 +51,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 
 .panel {
   position: absolute; top: 78px; z-index: 5;
-  width: 300px; max-height: calc(100vh - 78px - var(--dock));
+  width: 300px; max-height: calc(100vh - 78px - var(--dock)); min-height: 220px;
   background: var(--panel); border: 1px solid var(--border);
   border-radius: 14px; padding: 14px; backdrop-filter: blur(10px);
   overflow-y: auto; box-shadow: 0 0 40px rgba(77,243,255,0.05);
@@ -78,32 +78,62 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .tag.warn { background: rgba(255,179,71,0.12); color: var(--warn); }
 .tag.danger { background: rgba(255,77,109,0.15); color: var(--danger); }
 
+.hi-hud {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: 272px; width: min(520px, calc(100vw - 700px)); min-width: 260px; z-index: 5;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 8px 10px; backdrop-filter: blur(10px);
+  box-shadow: 0 0 30px rgba(77,243,255,0.05);
+}
+.hi-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 10px; letter-spacing: 2px; color: var(--accent); margin-bottom: 4px;
+}
+#hiChart {
+  width: 100%; height: 90px; display: block;
+  background: rgba(6,9,18,0.35); border-radius: 8px;
+}
+.hilegend { font-size: 9px; letter-spacing: 1px; color: var(--muted); }
+
 .bottom {
   position: absolute; bottom: 36px; left: 18px; right: 18px; z-index: 5;
   max-height: calc(var(--dock) - 48px); overflow-y: auto;
-  display: grid; grid-template-columns: 1.2fr 1.6fr 1.4fr; gap: 12px;
+  display: grid; grid-template-columns: 1.2fr 1.8fr 1.1fr; gap: 12px;
 }
 .bottom > div {
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-  padding: 12px; backdrop-filter: blur(10px);
+  padding: 10px 12px; backdrop-filter: blur(10px);
 }
-.bottom h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: 2px; color: var(--accent); }
-.energy canvas { width: 100%; height: 120px; display: block; }
+.bottom h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 2px; color: var(--accent); }
+.energy canvas { width: 100%; height: 110px; display: block; }
 
-.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; align-content: start; }
-.controls h3, .controls #presets { grid-column: 1 / -1; }
-.replay { display: flex; align-items: center; gap: 12px; }
-.bottom .replay { padding: 8px 12px; }
-.bottom .replay h3 { margin: 0; }
-.controls label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
-.controls input[type=range] { flex: 1; accent-color: var(--accent); }
+.control-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; align-items: center; }
+.controls label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); min-width: 0; }
+.controls input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .controls select, .controls button {
   background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text);
-  padding: 6px 10px; border-radius: 8px; font-size: 12px;
+  padding: 4px 8px; border-radius: 7px; font-size: 11px;
 }
+.controls select { max-width: 100%; min-width: 0; }
 .controls button { cursor: pointer; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #060912; font-weight: 700; border: none; }
 .controls button:hover { filter: brightness(1.15); }
-.simout { font-size: 12px; color: var(--muted); line-height: 1.5; max-height: 212px; overflow: auto; }
+.presets { grid-column: 1 / -1; display: flex; gap: 5px; flex-wrap: wrap; }
+.simout { font-size: 12px; color: var(--muted); line-height: 1.5; max-height: 170px; overflow: auto; }
+
+.replay {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.bottom .replay { padding: 8px 12px; }
+.replay h3 { margin: 0 10px 0 0; }
+.replay label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.replay select, .replay button {
+  background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text);
+  padding: 4px 10px; border-radius: 7px; font-size: 11px;
+}
+.replay button { cursor: pointer; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #060912; font-weight: 700; border: none; }
+.replay button:hover { filter: brightness(1.15); }
+.replay span { font-size: 11px; color: var(--muted); margin-left: auto; }
 
 .legend {
   position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 6;

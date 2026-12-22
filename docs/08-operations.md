@@ -108,8 +108,10 @@ curl http://127.0.0.1:8000/api/health-index/Pump-A?window=8
 ```
 
 The topbar shows the worst asset (`HI <asset> <index>`), colour-coded by band.
-The same idea is used offline in the IMS benchmark, where the index plus its
-slope feeds the RUL regression.
+The HEALTH INDEX TREND card (above the scenario panel) plots the last 120
+samples per asset with dashed guides at the 1.15 and 1.50 bands, refreshed
+every 5 s from `/api/health-index`. The same idea is used offline in the IMS
+benchmark, where the index plus its slope feeds the RUL regression.
 
 ## Controlled sensor-fault injection
 
