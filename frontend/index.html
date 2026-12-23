@@ -1,115 +1,185 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Intelligent Industrial Digital Twin — Command Nexus</title>
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <title>NEXUS — Industrial Digital Twin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
   <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js"
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js"
+      }
     }
-  }
   </script>
 </head>
 <body>
   <div id="app">
     <canvas id="bg"></canvas>
-    <div id="scene"></div>
 
     <header class="topbar">
       <div class="brand">
-        <span class="dot"></span>
-        <span class="title">NEXUS</span>
-        <span class="sub">INDUSTRIAL DIGITAL TWIN · PUMP-A · LIVE</span>
+        <span class="brand-mark"></span>
+        <div class="brand-text">
+          <strong>NEXUS</strong>
+          <span>Industrial digital twin</span>
+        </div>
       </div>
-      <div class="status">
-        <span id="clock">--:--:--</span>
+
+      <div class="status-strip">
+        <div class="stat"><span>ASSETS</span><b id="statAssets">4</b></div>
+        <div class="stat"><span>HEALTHY</span><b id="statHealthy">–</b></div>
+        <div class="stat"><span>ALERTS</span><b id="alertcount">0</b></div>
+        <div class="stat"><span>WORST ASSET</span><b id="statWorst">–</b></div>
+      </div>
+
+      <div class="top-actions">
         <span class="pill" id="conn">CONNECTING</span>
-        <span class="pill warn" id="alertcount">0 ALERTS</span>
-        <span class="pill" id="driftPill">DRIFT OK</span>
-        <span class="pill" id="qualityPill">DATA OK</span>
-        <span class="pill" id="healthPill">HI --</span>
-        <span class="pill" id="storagePill">STORE MEMORY</span>
+        <span class="clock" id="clock">--:--:--</span>
       </div>
     </header>
 
-    <aside class="panel left">
-      <h3>VITALS</h3>
-      <div id="vitals"></div>
-    </aside>
+    <main class="workspace">
+      <aside class="col col-fleet">
+        <div class="col-head">
+          <h2>Fleet</h2>
+          <span>select an asset</span>
+        </div>
+        <div id="vitals" class="fleet-list"></div>
+        <div class="col-foot">
+          <div class="foot-row"><span>Worst health</span><b id="healthPill">–</b></div>
+          <div class="foot-row"><span>Drift</span><b id="driftPill">–</b></div>
+          <div class="foot-row"><span>Data quality</span><b id="qualityPill">–</b></div>
+          <div class="foot-row"><span>Storage</span><b id="storagePill">–</b></div>
+        </div>
+      </aside>
 
-    <div class="hi-hud">
-      <div class="hi-head">
-        <span>HEALTH INDEX TREND</span>
-        <span class="hilegend">watch 1.15 · degrading 1.50</span>
-      </div>
-      <canvas id="hiChart" width="520" height="90"></canvas>
-    </div>
+      <section class="col col-twin">
+        <div class="twin-head">
+          <div class="twin-title">
+            <h2 id="twinTitle">Pump-A</h2>
+            <span id="twinSub">Live twin · synthetic telemetry</span>
+          </div>
+          <div class="twin-badges" id="twinBadges"></div>
+        </div>
 
-    <aside class="panel right">
-      <h3>PREDICTIONS</h3>
-      <div id="preds"></div>
-      <h3 style="margin-top:16px">FAULT DIAGNOSIS</h3>
-      <div id="diag"></div>
-      <h3 style="margin-top:16px">SENSOR HEALTH</h3>
-      <div id="shealth"></div>
-      <h3 style="margin-top:16px">RECOMMENDATIONS</h3>
-      <div id="recs"></div>
-      <h3 style="margin-top:16px">MAINTENANCE PRIORITY</h3>
-      <div id="maint"></div>
-      <h3 style="margin-top:16px">ALERT LOG</h3>
-      <div id="alerts" style="max-height:140px;overflow:auto"></div>
-    </aside>
+        <div class="twin-stage" id="twinStage">
+          <div id="scene"></div>
+          <div class="stage-note">drag to orbit · click to select · double-click for history</div>
+        </div>
 
-    <section class="bottom">
-      <div class="energy">
-        <h3>ENERGY PULSE</h3>
-        <canvas id="energyChart" width="420" height="120"></canvas>
-      </div>
-      <div class="controls">
-        <h3>SCENARIO SIMULATION</h3>
+        <div class="chart-row">
+          <div class="card chart-card">
+            <div class="card-head">
+              <h3>Health index</h3>
+              <span>watch 1.15 · degrading 1.50</span>
+            </div>
+            <canvas id="hiChart"></canvas>
+          </div>
+          <div class="card chart-card">
+            <div class="card-head">
+              <h3>Energy pulse</h3>
+              <span>kW · last 80 samples</span>
+            </div>
+            <canvas id="energyChart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <aside class="col col-detail">
+        <div class="col-head">
+          <h2>Asset detail</h2>
+          <span id="detailName">Pump-A</span>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Condition</h3>
+            <span id="conditionTag"></span>
+          </div>
+          <div id="preds"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Diagnosis</h3></div>
+          <div id="diag"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Sensor health</h3></div>
+          <div id="shealth"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Actions</h3></div>
+          <div id="recs"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Alert log</h3></div>
+          <div id="alerts"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Maintenance queue</h3></div>
+          <div id="maint"></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="dock">
+      <div class="card dock-card dock-sim">
+        <div class="card-head">
+          <h3>Scenario</h3>
+          <span>what-if simulation</span>
+        </div>
         <div class="control-grid">
-          <label>Target <select id="simTarget"><option value="">ALL</option></select></label>
+          <label>Target <select id="simTarget"><option value="">ALL ASSETS</option></select></label>
           <label>ΔTemp <input type="range" id="dT" min="-10" max="20" value="0"><span id="dTv">0</span></label>
           <label>ΔVib <input type="range" id="dV" min="-2" max="4" step="0.1" value="0"><span id="dVv">0</span></label>
           <label>ΔPress <input type="range" id="dP" min="-2" max="2" step="0.1" value="0"><span id="dPv">0</span></label>
           <label>ΔDeg <input type="range" id="dD" min="0" max="0.5" step="0.01" value="0"><span id="dDv">0</span></label>
-          <label>Sensor fault rate <input type="range" id="faultRate" min="0" max="0.5" step="0.01" value="0"><span id="faultRateV">0</span></label>
+          <label>Sensor faults <input type="range" id="faultRate" min="0" max="0.5" step="0.01" value="0"><span id="faultRateV">0</span></label>
           <div id="presets" class="presets"></div>
-          <button id="runSim">RUN SIMULATION</button>
-          <button id="resetBtn">RESET PLANT</button>
+          <button id="runSim" class="btn-primary">Run simulation</button>
+          <button id="resetBtn" class="btn-ghost">Reset plant</button>
         </div>
       </div>
-      <div class="simout" id="simout">Run a simulation to see projected impact.</div>
-      <div class="replay">
-        <h3>HISTORICAL REPLAY</h3>
-        <label>Asset <select id="replayAsset"></select></label>
-        <button id="replayLoad">LOAD</button>
-        <button id="replayStep">STEP</button>
-        <button id="replayReset">RESET</button>
-        <span id="replayProgress">Replay idle.</span>
+
+      <div class="card dock-card dock-out">
+        <div class="card-head"><h3>Projection</h3></div>
+        <div class="simout" id="simout">Run a simulation to see the projected impact.</div>
       </div>
-    </section>
+
+      <div class="card dock-card dock-replay">
+        <div class="card-head">
+          <h3>Replay</h3>
+          <span id="replayProgress">idle</span>
+        </div>
+        <div class="replay">
+          <label>Asset <select id="replayAsset"></select></label>
+          <button id="replayLoad" class="btn-ghost">Load</button>
+          <button id="replayStep" class="btn-ghost">Step</button>
+          <button id="replayReset" class="btn-ghost">Reset</button>
+        </div>
+      </div>
+    </footer>
 
     <div id="toasts"></div>
+
     <div id="modal" class="modal hidden">
       <div class="modal-card">
-        <button id="closeModal" class="close">✕</button>
+        <button id="closeModal" class="close" aria-label="Close">×</button>
         <h2 id="modalTitle"></h2>
         <div id="modalBody"></div>
-        <canvas id="modalChart" width="460" height="160"></canvas>
+        <canvas id="modalChart"></canvas>
       </div>
-    </div>
-
-    <div class="legend">
-      <span><i class="dotg"></i> NORMAL</span>
-      <span><i class="dota"></i> ANOMALY</span>
-      <span><i class="dotr"></i> HIGH RISK</span>
     </div>
   </div>
 
-  <script type="module" src="/static/app.js?v=5"></script>
+  <script type="module" src="/static/app.js?v=12"></script>
 </body>
 </html>
