@@ -1,22 +1,7 @@
-import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 
-from backend.data.generator import EQUIPMENT, TelemetryGenerator, healthy_readings
+from backend.data.generator import TelemetryGenerator, healthy_readings
 from backend.drift import DriftMonitor
-from backend.main import app
-from backend.ml.rul import RulEstimator, run_to_failure
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture(scope="module")
-def rul():
-    return RulEstimator().fit()
 
 
 @pytest.fixture(scope="module")
@@ -24,27 +9,6 @@ def monitor():
     m = DriftMonitor()
     m.fit(healthy_readings(1, 6000), healthy_readings(2, 12000))
     return m
-
-
-def test_rul_falls_with_wear_and_never_goes_negative(rul):
-    for e in EQUIPMENT:
-        assert rul.predict(e, 0.0) > rul.predict(e, 0.02) > 0
-        assert rul.predict(e, 1.0) == 0
-
-
-def test_rul_margin_covers_unseen_lives(rul):
-    lives = [run_to_failure(s) for s in range(1000, 1030)]
-    for e in EQUIPMENT:
-        errors = np.concatenate([rul.errors(e, life[e]) for life in lives])
-        assert (errors <= rul.margins[e]).mean() >= 0.9
-
-
-def test_crossing_a_limit_leaves_no_remaining_life(client):
-    for result in client.post("/api/scenarios/overheat/run").json().values():
-        prediction = result["prediction"]
-        assert prediction["failure_probability"] > 0.5
-        assert prediction["limit_exceeded"] is True
-        assert prediction["remaining_useful_life_hours"] == 0
 
 
 def _statuses(monitor, ticks):

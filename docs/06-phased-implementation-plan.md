@@ -20,7 +20,7 @@
 - Uncertainty estimates.
 
 ## Phase 4 — RUL & Benchmark (Week 5-6)
-- C-MAPSS RUL module (separate, documented).
+- RUL from the sensors, scored on unseen simulated lives.
 - Temporal evaluation, metrics, reports.
 
 ## Phase 5 — Simulation & Decision (Week 6-7)

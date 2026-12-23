@@ -23,9 +23,20 @@ BASELINES = {
 TEMPERATURE_LIMIT = 78.0
 VIBRATION_LIMIT = 4.0
 
+# Simulator physics, shared with the vectorised version in ``backend/data/lives.py``.
+PULL = 0.05  # share of the gap to the baseline closed at each tick
+NOISE = {"temperature": 0.6, "vibration": 0.05, "pressure": 0.05, "energy": 0.3}
+WEAR_EFFECT = {"temperature": 4.0, "vibration": 0.6}  # added at each tick, times the wear
+TRANSIENT = {"temperature": (8.0, 15.0), "vibration": (1.5, 3.0)}
+ANOMALY_RATE = 0.015
+WEAR_RATE = 0.0002
+
+# Known only to the simulator. A real plant never sends these, so no model may read them.
+GROUND_TRUTH = ("degradation", "anomaly_injected")
+
 
 class TelemetryGenerator:
-    def __init__(self, fault_rate=0.0, seed=42, anomaly_rate=0.015, wear_rate=0.0002):
+    def __init__(self, fault_rate=0.0, seed=42, anomaly_rate=ANOMALY_RATE, wear_rate=WEAR_RATE):
         """``wear_rate`` is the largest degradation step per tick; 0 keeps assets healthy."""
         self.anomaly_rate = anomaly_rate
         self.wear_rate = wear_rate
@@ -46,21 +57,19 @@ class TelemetryGenerator:
             b = BASELINES[e]
             s = self.state[e]
             # drift + noise
-            s["temperature"] += (b["temperature"] - s["temperature"]) * 0.05 + self.rng.uniform(-0.6, 0.6)
-            s["vibration"] += (b["vibration"] - s["vibration"]) * 0.05 + self.rng.uniform(-0.05, 0.05)
-            s["pressure"] += (b["pressure"] - s["pressure"]) * 0.05 + self.rng.uniform(-0.05, 0.05)
-            s["energy"] += (b["energy"] - s["energy"]) * 0.05 + self.rng.uniform(-0.3, 0.3)
+            for signal, noise in NOISE.items():
+                s[signal] += (b[signal] - s[signal]) * PULL + self.rng.uniform(-noise, noise)
 
             # slow degradation
             self.degradation[e] = min(1.0, self.degradation[e] + self.rng.uniform(0.0, self.wear_rate))
-            s["temperature"] += self.degradation[e] * 4.0
-            s["vibration"] += self.degradation[e] * 0.6
+            for signal, effect in WEAR_EFFECT.items():
+                s[signal] += self.degradation[e] * effect
 
             # random anomaly injection
             if self.rng.random() < self.anomaly_rate:
                 self.anomaly_flags[e] = True
-                s["temperature"] += self.rng.uniform(8, 15)
-                s["vibration"] += self.rng.uniform(1.5, 3.0)
+                for signal, (low, high) in TRANSIENT.items():
+                    s[signal] += self.rng.uniform(low, high)
             else:
                 if self.anomaly_flags[e] and self.rng.random() < 0.3:
                     self.anomaly_flags[e] = False

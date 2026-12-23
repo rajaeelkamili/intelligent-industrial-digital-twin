@@ -18,20 +18,21 @@ docker compose up --build
 ```
 
 Services: FastAPI (8000), InfluxDB (8086), PostgreSQL (5432), Mosquitto (1883),
-Kafka (9092 internal, 9094 host).
+Kafka (9094). Ports are bound to this computer.
 
 The backend container is configured to use InfluxDB, Kafka and PostgreSQL. If a
 dependency is not ready yet, the app starts on its fallback path; restart the
 backend container once the dependency is healthy.
 
-Set a real `NEXUS_API_KEY` in `.env` before exposing anything.
+The stack refuses to start without `NEXUS_API_KEY` in `.env`.
 
 ## 3. Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `API_HOST` / `API_PORT` | 127.0.0.1 / 8000 | bind address |
-| `NEXUS_API_KEY` | empty | enables API-key auth |
+| `NEXUS_API_KEY` | empty | admin key; empty = this computer only |
+| `NEXUS_ENGINEER_KEY`, `NEXUS_VIEWER_KEY` | empty | keys with fewer rights |
 | `NEXUS_STORE_BACKEND` | memory | `memory` or `influx` |
 | `NEXUS_STORE_MAXLEN` | 20000 | ring buffer size per asset |
 | `NEXUS_EVENT_BUS` | memory | `memory` or `kafka` |
@@ -43,7 +44,7 @@ Set a real `NEXUS_API_KEY` in `.env` before exposing anything.
 
 - [ ] TLS terminated at a reverse proxy (Caddy, nginx, Traefik).
 - [ ] Real authentication in front of the API (OIDC or gateway).
-- [ ] `NEXUS_API_KEY` set and rotated.
+- [ ] Keys set, one per role, and rotated.
 - [ ] MQTT authentication + TLS; anonymous access disabled.
 - [ ] Postgres/InfluxDB strong credentials, private network, backups.
 - [ ] Docker ports bound to localhost or an internal network only.
@@ -76,7 +77,7 @@ gateway in front if the API must be reachable beyond a trusted network.
 ## 7. CI
 
 `.github/workflows/ci.yml` runs the test suite on every push and pull request
-using `requirements-test.txt` (lightweight, no torch/xgboost download). The full
+using `requirements-test.txt`. The full
 runtime stack is exercised locally or in Docker.
 
 ## 8. Rollback

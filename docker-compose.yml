@@ -1,13 +1,12 @@
-version: "3.9"
-
 services:
   backend:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
+      NEXUS_API_KEY: ${NEXUS_API_KEY:?set NEXUS_API_KEY in .env}
       NEXUS_STORE_BACKEND: influx
       NEXUS_EVENT_BUS: kafka
       NEXUS_PG_DSN: postgresql://nexus:nexus@postgres:5432/nexus
@@ -26,7 +25,7 @@ services:
   influxdb:
     image: influxdb:2.7
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     environment:
       - DOCKER_INFLUXDB_INIT_MODE=setup
       - DOCKER_INFLUXDB_INIT_USERNAME=admin
@@ -40,7 +39,7 @@ services:
   postgres:
     image: postgres:16
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       - POSTGRES_USER=nexus
       - POSTGRES_PASSWORD=nexus
@@ -56,15 +55,14 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883"
     volumes:
       - ./infra/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
   kafka:
     image: bitnami/kafka:3.7
     ports:
-      - "9092:9092"
-      - "9094:9094"
+      - "127.0.0.1:9094:9094"
     environment:
       - KAFKA_CFG_NODE_ID=0
       - KAFKA_CFG_PROCESS_ROLES=controller,broker

@@ -25,6 +25,6 @@ NEXUS_STORE_MAXLEN = int(os.getenv("NEXUS_STORE_MAXLEN", "20000"))
 # Event streaming
 NEXUS_EVENT_BUS = os.getenv("NEXUS_EVENT_BUS", "memory").lower()
 
-# API security
-NEXUS_API_KEY = os.getenv("NEXUS_API_KEY", "")
+# Simulated sensor defects (0 = clean readings)
+NEXUS_SIM_FAULT_RATE = float(os.getenv("NEXUS_SIM_FAULT_RATE", "0"))
 

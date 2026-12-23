@@ -10,8 +10,8 @@ and always degrade gracefully.
 | Telemetry store | in-memory ring buffer | `NEXUS_STORE_BACKEND=influx` + reachable InfluxDB | memory |
 | Event bus | in-memory counters | `NEXUS_EVENT_BUS=kafka` + reachable broker | memory |
 | Audit + registry | SQLite in `data/` | `NEXUS_PG_DSN=postgresql://...` | SQLite |
-| MQTT ingestion | disabled unless broker connects | `MQTT_BROKER` reachable | simulator only |
-| API key | disabled | `NEXUS_API_KEY=...` | open local API |
+| MQTT ingestion | retries in the background | `MQTT_BROKER` reachable | simulator |
+| Access | this computer only | `NEXUS_API_KEY=...` | refused |
 
 The API never crashes because an external service is down. `GET
 /api/storage/status` reports the effective backend, write counters, mirror
@@ -25,7 +25,9 @@ See `.env.example`. Key ones:
 NEXUS_STORE_BACKEND=memory|influx
 NEXUS_STORE_MAXLEN=20000
 NEXUS_EVENT_BUS=memory|kafka
-NEXUS_API_KEY=            # empty = no auth
+NEXUS_API_KEY=            # admin; empty = this computer only
+NEXUS_ENGINEER_KEY=       # optional, what-if allowed
+NEXUS_VIEWER_KEY=         # optional, read only
 NEXUS_PG_DSN=             # empty = SQLite
 INFLUX_URL=http://localhost:8086
 INFLUX_TOKEN=dev-token
@@ -60,7 +62,9 @@ Services:
 - `influxdb` — port 8086, org `industrial`, bucket `sensors`, token `dev-token`
 - `postgres` — port 5432, user/password/db `nexus`
 - `mosquitto` — MQTT, port 1883, anonymous allowed for local dev only
-- `kafka` — KRaft single node, ports 9092 (internal) and 9094 (host)
+- `kafka` — KRaft single node, port 9094 on the host
+
+All ports are bound to this computer, and `NEXUS_API_KEY` must be set in `.env`.
 
 The compose file enables Influx and Kafka for the backend container. If either
 is not ready yet, the app still starts on the in-memory fallback; restart the
@@ -73,6 +77,20 @@ container once the dependency is healthy.
 | `GET /api/storage/status` | store, event bus and PostgreSQL status |
 | `GET /api/storage/history/{id}?limit=` | readings from the bounded store |
 | `GET /api/data-quality` | gaps, duplicates, missing fields, range and stale checks |
+
+## Real readings over MQTT
+
+Publish one JSON object per reading on `industrial/sensors/<machine>`:
+
+```json
+{"asset_id": "Pump-A", "temperature": 62.1, "vibration": 2.1, "pressure": 4.2, "energy": 12.5, "timestamp": 1767225600}
+```
+
+`timestamp` is in seconds and optional; a missing signal is replaced by its last
+known value. As soon as a machine sends real readings, its simulated history is
+dropped and the simulator leaves it alone. It takes over again after 60 seconds of
+silence. `GET /api/storage/status` shows the source of each machine, the
+connection, and the number of refused messages with the last reason.
 
 ## Data quality
 
@@ -110,8 +128,8 @@ curl http://127.0.0.1:8000/api/health-index/Pump-A?window=8
 The topbar shows the worst asset (`HI <asset> <index>`), colour-coded by band.
 The HEALTH INDEX TREND card (above the scenario panel) plots the last 120
 samples per asset with dashed guides at the 1.15 and 1.50 bands, refreshed
-every 5 s from `/api/health-index`. The same idea is used offline in the IMS
-benchmark, where the index plus its slope feeds the RUL regression.
+every 5 s from `/api/health-index`. The same idea gives the alarm of the IMS
+benchmark.
 
 ## Controlled sensor-fault injection
 
@@ -121,7 +139,6 @@ without waiting for a real sensor to fail:
 ```bash
 curl -X POST http://127.0.0.1:8000/api/sim/faults \
   -H "Content-Type: application/json" \
-  -H "X-Role: engineer" \
   -d '{"rate": 0.05}'
 ```
 
@@ -143,16 +160,16 @@ fault rate counters and imputation state.
 ## Alerts
 
 `backend/alerting.py` de-duplicates alerts: at most one alert per asset and kind
-(ANOMALY, HIGH_RISK) per 120-second window. Without this, a persistent condition
+(LIMIT, HIGH_RISK, ANOMALY) per 120-second window. Without this, a persistent condition
 would write one alert per simulator tick and bury the operator. `/api/alerts`
 returns the most recent 40, and `POST /api/reset` clears the cooldown state.
 
 ## Security notes
 
-- Set `NEXUS_API_KEY` before exposing the API beyond localhost.
+- Without a key, only this computer is answered. Set `NEXUS_API_KEY` to open the API.
 - Keys are compared with `hmac.compare_digest`.
-- `X-Role` is a demo header, not authentication. Do not rely on it in
-  production; put a real identity provider in front of the API.
+- Each key carries a role: admin, engineer or viewer. For named users, put an
+  identity provider in front of the API.
 - The MQTT broker config is anonymous for local development. Enable
   authentication and TLS before any field deployment.
 - Audit rows record actor/action/target/details for approvals and resets.

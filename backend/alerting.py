@@ -24,6 +24,10 @@ class AlertGate:
         self._last[key] = now
         return True
 
+    def forget(self, equipment_id):
+        """Let the next alert of this asset through."""
+        self._last = {key: ts for key, ts in self._last.items() if key[0] != equipment_id}
+
     def clear(self):
         self._last.clear()
 

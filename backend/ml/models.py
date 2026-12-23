@@ -1,105 +1,63 @@
-"""ML model training and inference for the digital twin."""
+"""The live models: one anomaly detector and one life model per machine."""
 
 import numpy as np
-from sklearn.ensemble import IsolationForest, RandomForestClassifier
-from backend.data.generator import TEMPERATURE_LIMIT, VIBRATION_LIMIT
-from backend.ml.rul import RulEstimator
 
-try:
-    import xgboost as xgb
-    HAS_XGB = True
-except Exception:
-    HAS_XGB = False
-
-try:
-    import torch
-    import torch.nn as nn
-    HAS_TORCH = True
-except Exception:
-    HAS_TORCH = False
+from backend.data.generator import EQUIPMENT, TEMPERATURE_LIMIT, VIBRATION_LIMIT
+from backend.data.lives import SIGNALS
+from backend.ml.anomaly import AnomalyDetector
+from backend.ml.rul import LASTING, MIN_HISTORY, RISK_HORIZON, LifeModel
 
 
-class Autoencoder(nn.Module if HAS_TORCH else object):
-    def __init__(self, dim=4, h=8):
-        if not HAS_TORCH:
-            return
-        super().__init__()
-        self.enc = nn.Sequential(nn.Linear(dim, h), nn.ReLU(), nn.Linear(h, 2))
-        self.dec = nn.Sequential(nn.Linear(2, h), nn.ReLU(), nn.Linear(h, dim))
-
-    def forward(self, x):
-        return self.dec(self.enc(x))
+def as_rows(readings):
+    return np.array([[r[s] for s in SIGNALS] for r in readings], dtype=float).reshape(-1, len(SIGNALS))
 
 
 class ModelManager:
     def __init__(self):
-        self.anomaly_model = IsolationForest(contamination=0.08, random_state=42)
-        self.failure_model = RandomForestClassifier(n_estimators=80, random_state=42)
-        self.xgb_model = None
-        self.autoencoder = None
-        self.rul_estimator = RulEstimator()
-        self.trained = False
+        self.anomaly = {}
+        self.life = {}
 
     def train(self):
-        rng = np.random.default_rng(7)
-        X = []
-        y = []
-        for _ in range(3000):
-            t = rng.normal(65, 6)
-            v = rng.normal(2.5, 0.6)
-            p = rng.normal(5.0, 0.8)
-            e = rng.normal(22, 6)
-            X.append([t, v, p, e])
-            y.append(1 if (t > TEMPERATURE_LIMIT or v > VIBRATION_LIMIT) else 0)
-        X = np.array(X); y = np.array(y)
-        normal = X[(y == 0)]
-        self.anomaly_model.fit(normal)
-        self.failure_model.fit(X, y)
-        if HAS_XGB:
-            self.xgb_model = xgb.XGBClassifier(n_estimators=100, max_depth=4, random_state=42, eval_metric="logloss")
-            self.xgb_model.fit(X, y)
-        if HAS_TORCH:
-            self.autoencoder = Autoencoder()
-            opt = torch.optim.Adam(self.autoencoder.parameters(), lr=1e-3)
-            Xt = torch.tensor(X, dtype=torch.float32)
-            for _ in range(20):
-                opt.zero_grad()
-                rec = self.autoencoder(Xt)
-                loss = nn.MSELoss()(rec, Xt)
-                loss.backward()
-                opt.step()
-        self.rul_estimator.fit()
-        self.trained = True
+        for i, e in enumerate(EQUIPMENT):
+            self.anomaly[e] = AnomalyDetector().fit(e, seed=100 * i)
+            self.life[e] = LifeModel().fit(e, seed=100 * i)
+        return self
 
-    def _x(self, reading):
-        return np.array([[reading["temperature"], reading["vibration"], reading["pressure"], reading["energy"]]])
+    def assess(self, equipment_id, readings, shift=None):
+        """State of a machine after its latest reading (the last of ``readings``).
 
-    def anomaly_score(self, reading):
-        x = self._x(reading)
-        pred = self.anomaly_model.predict(x)[0]
-        score = -self.anomaly_model.decision_function(x)[0]
-        ae_err = 0.0
-        if HAS_TORCH and self.autoencoder is not None:
-            with torch.no_grad():
-                rec = self.autoencoder(torch.tensor(x, dtype=torch.float32))
-                ae_err = float(torch.mean((rec - torch.tensor(x, dtype=torch.float32)) ** 2).item())
-        return bool(pred == -1), float(round(score, 4)), ae_err
+        ``limit_exceeded`` is a fact about the latest reading, and a passing spike is
+        enough to set it. The remaining life is an estimate of wear, which such a
+        spike does not change; only a limit exceeded without a break ends the life.
 
-    def failure_probability(self, reading):
-        x = self._x(reading)
-        proba = self.failure_model.predict_proba(x)[0]
-        idx = list(self.failure_model.classes_).index(1) if 1 in self.failure_model.classes_ else -1
-        rf_p = float(proba[idx]) if idx >= 0 else 0.0
-        xgb_p = rf_p
-        if HAS_XGB and self.xgb_model is not None:
-            xgb_p = float(self.xgb_model.predict_proba(x)[0][1])
-        return round((rf_p + xgb_p) / 2.0, 4)
+        ``shift`` answers a what-if question: the same recent history, with a
+        lasting change added to every signal ({"temperature": 5.0, ...}).
+        """
+        rows = as_rows(readings)
+        moved = rows + np.array([(shift or {}).get(s, 0.0) for s in SIGNALS])
+        score, driver = self.anomaly[equipment_id].score(moved[-1], rows[:-1])
+        temperature, vibration = moved[-1, :2]
+        result = {
+            "equipment_id": equipment_id,
+            "is_anomaly": score > 1,
+            "anomaly_score": round(score, 2),
+            "anomaly_signal": driver if score > 1 else None,
+            "limit_exceeded": bool(temperature > TEMPERATURE_LIMIT or vibration > VIBRATION_LIMIT),
+            "risk_horizon_hours": RISK_HORIZON,
+            "failure_probability": None,
+            "remaining_useful_life_hours": None,
+            "rul_interval": None,
+        }
+        if len(moved) < MIN_HISTORY:
+            return result  # too early to tell wear from noise
 
-    def rul(self, equipment_id, degradation):
-        return self.rul_estimator.predict(equipment_id, degradation)
-
-    def rul_margin(self, equipment_id):
-        return self.rul_estimator.margins[equipment_id]
-
-    def capabilities(self):
-        return {"xgboost": HAS_XGB, "torch": HAS_TORCH}
+        life = self.life[equipment_id]
+        # a what-if change is lasting by definition, however short the history is
+        hours, risk = life.assess(moved[:, :2], LASTING if shift is None else MIN_HISTORY)
+        low, high = max(hours - life.margin, 0.0), hours + life.margin
+        result.update(
+            failure_probability=round(risk, 4),
+            remaining_useful_life_hours=round(hours, 1),
+            rul_interval=[round(low, 1), round(high, 1)],
+        )
+        return result

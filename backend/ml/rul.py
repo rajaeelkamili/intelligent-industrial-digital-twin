@@ -1,72 +1,108 @@
-"""Remaining useful life (RUL), learned from simulated run-to-failure histories.
+"""Remaining useful life (RUL) and failure risk, from the sensors only.
 
-An asset reaches end of life when its smoothed temperature or vibration crosses
-the operating limits that also define a failure for the classifier. One tick of
-the simulator stands for one hour of wear. Random transient anomalies are left
-out: they raise the failure risk of the moment, not the wear.
+End of life is the moment wear alone pushes the temperature or the vibration
+past its operating limit. The model never sees the wear itself: it only gets
+what a real plant would send, a window of temperature and vibration readings,
+transient anomalies included. One tick of the simulator stands for one hour.
+
+Three separate sets of simulated lives are used: one to learn, one to measure
+the error margins and calibrate the risk, one (in ``scripts/evaluate_live_models.py``)
+to report the results.
 """
 
-from collections import deque
-
 import numpy as np
-from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
 
-from backend.data.generator import EQUIPMENT, TEMPERATURE_LIMIT, VIBRATION_LIMIT, TelemetryGenerator
+from backend.data.generator import BASELINES, TEMPERATURE_LIMIT, VIBRATION_LIMIT, WEAR_EFFECT, PULL, WEAR_RATE
+from backend.data.lives import simulate
 
-
-def run_to_failure(seed, smoothing=10, max_ticks=20000):
-    """Return {asset: degradation at each hour until failure} for one simulated life."""
-    gen = TelemetryGenerator(seed=seed, anomaly_rate=0.0)
-    recent = {e: deque(maxlen=smoothing) for e in EQUIPMENT}
-    lives = {e: [] for e in EQUIPMENT}
-    running = set(EQUIPMENT)
-    for _ in range(max_ticks):
-        tick = gen.tick()
-        for e in list(running):
-            r = tick[e]
-            lives[e].append(r["degradation"])
-            recent[e].append((r["temperature"], r["vibration"]))
-            temperature = sum(t for t, _ in recent[e]) / len(recent[e])
-            vibration = sum(v for _, v in recent[e]) / len(recent[e])
-            if temperature > TEMPERATURE_LIMIT or vibration > VIBRATION_LIMIT:
-                running.remove(e)
-        if not running:
-            return lives
-    raise RuntimeError(f"no failure within {max_ticks} ticks for {sorted(running)}")
+WINDOW = 300  # hours of history used for one estimate
+QUANTILES = ((300, (0.1, 0.25)), (150, (0.1, 0.25, 0.5)), (40, (0.1, 0.25)))
+MIN_HISTORY = 30
+STEP = 8  # one training example every 8 hours of a life
+RISK_HORIZON = 72  # hours
+COVERAGE = 0.9
+LASTING = 100  # readings in a row past a limit before the life is considered over
 
 
-def _xy(life):
-    x = np.array(life, dtype=float).reshape(-1, 1)
-    return x, np.arange(len(life) - 1, -1, -1, dtype=float)
+def features(window, equipment_id):
+    """Low quantiles of the window, which transient spikes barely move.
 
-
-class RulEstimator:
-    """One linear model per asset, with error margins measured on separate lives.
-
-    Errors within one life are correlated, so the margin is the 90th percentile,
-    over calibration lives, of each life's own 90th percentile error.
+    ``window`` ends at the current hour and has the shape (hours, ..., 2) with
+    temperature and vibration last.
     """
+    window = np.asarray(window, dtype=float)[-WINDOW:]
+    base = [BASELINES[equipment_id]["temperature"], BASELINES[equipment_id]["vibration"]]
+    levels = [np.quantile(window[-hours:], q, axis=0) for hours, q in QUANTILES]
+    return np.concatenate([row - base for level in levels for row in level], axis=-1)
 
-    def __init__(self):
-        self.models = {}
-        self.margins = {}
 
-    def fit(self, train_seeds=range(100, 140), calibration_seeds=range(200, 300)):
-        train = [run_to_failure(s) for s in train_seeds]
-        calibration = [run_to_failure(s) for s in calibration_seeds]
-        for e in EQUIPMENT:
-            xs, ys = zip(*(_xy(life[e]) for life in train))
-            self.models[e] = LinearRegression().fit(np.concatenate(xs), np.concatenate(ys))
-            errors = [np.quantile(self.errors(e, life[e]), 0.9) for life in calibration]
-            self.margins[e] = float(np.quantile(errors, 0.9))
+def past_limit(window, needed=LASTING):
+    """True when one signal stayed past its limit for the last ``needed`` readings.
+
+    Transient spikes overlap, so a shorter run would often end a healthy life. This
+    also covers what the model never learned: a signal stuck past its limit alone.
+    """
+    window = np.asarray(window, dtype=float)[-LASTING:]
+    if len(window) < needed:
+        return np.zeros(window.shape[1:-1], dtype=bool)
+    return (window > [TEMPERATURE_LIMIT, VIBRATION_LIMIT]).all(axis=0).any(axis=-1)
+
+
+def longest_life(equipment_id):
+    """Ticks to simulate so that every life reaches its limit, with some room."""
+    base = BASELINES[equipment_id]
+    wear = min(
+        (limit - base[signal]) * PULL / WEAR_EFFECT[signal]
+        for signal, limit in (("temperature", TEMPERATURE_LIMIT), ("vibration", VIBRATION_LIMIT))
+    )
+    return int(1.3 * wear / (WEAR_RATE / 2))
+
+
+def examples(equipment_id, lives, seed):
+    """(features, past a limit, hours left, life number) along lives, until each one ends."""
+    run = simulate(equipment_id, lives, longest_life(equipment_id), seed)
+    if (run.end < 0).any():
+        raise RuntimeError(f"{equipment_id}: a simulated life never reached its limit")
+    hours = np.arange(MIN_HISTORY, len(run.readings), STEP)
+    x = np.stack([features(run.readings[: t + 1, :, :2], equipment_id) for t in hours])
+    over = np.stack([past_limit(run.readings[: t + 1, :, :2]) for t in hours])
+    left = run.end[None, :] - hours[:, None]
+    alive = left >= 0
+    number = np.broadcast_to(np.arange(lives), left.shape)
+    return x[alive], over[alive], left[alive].astype(float), number[alive]
+
+
+class LifeModel:
+    """Remaining life and 72-hour failure risk of one machine."""
+
+    def fit(self, equipment_id, seed=0, train_lives=100, calibration_lives=100):
+        self.equipment_id = equipment_id
+        x, _, left, _ = examples(equipment_id, train_lives, seed + 1)
+        # hotter or shakier can never mean a longer life
+        self.model = HistGradientBoostingRegressor(
+            max_depth=4, max_iter=150, monotonic_cst=[-1] * x.shape[1], random_state=0
+        ).fit(x, left)
+
+        x, over, left, number = examples(equipment_id, calibration_lives, seed + 2)
+        estimate = self.hours(x, over)
+        # Errors within one life are correlated: take each life's own 90th
+        # percentile, then the 90th percentile of those over all lives.
+        per_life = [np.quantile(np.abs(estimate - left)[number == i], COVERAGE) for i in np.unique(number)]
+        self.margin = float(np.quantile(per_life, COVERAGE))
+        self.risk_model = LogisticRegression().fit(estimate[~over, None] / 100, left[~over] <= RISK_HORIZON)
         return self
 
-    def errors(self, equipment_id, life):
-        x, y = _xy(life)
-        return np.abs(self._predict(equipment_id, x) - y)
+    def hours(self, x, over):
+        return np.where(over, 0.0, np.maximum(self.model.predict(x), 0.0))
 
-    def _predict(self, equipment_id, x):
-        return np.maximum(self.models[equipment_id].predict(x), 0.0)
+    def risk(self, hours, over):
+        """Probability that wear reaches a limit within the next 72 hours."""
+        return np.where(over, 1.0, self.risk_model.predict_proba(np.reshape(hours, (-1, 1)) / 100)[:, 1])
 
-    def predict(self, equipment_id, degradation):
-        return float(self._predict(equipment_id, np.array([[degradation]]))[0])
+    def assess(self, window, needed=LASTING):
+        """(hours left, risk) for one history of (temperature, vibration) rows."""
+        over = past_limit(window, needed)
+        hours = self.hours(features(window, self.equipment_id)[None, :], over)
+        return float(hours[0]), float(self.risk(hours, over)[0])

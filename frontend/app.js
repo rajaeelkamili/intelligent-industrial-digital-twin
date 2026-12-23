@@ -401,16 +401,16 @@ function renderCondition() {
   const color = risk > 0.5 ? "var(--danger)" : risk > 0.2 ? "var(--warn)" : "var(--ok)";
   const tag = document.getElementById("conditionTag");
   if (tag) {
-    tag.innerHTML = `<span class="chip ${p.is_anomaly ? "warn" : riskCls}">${p.is_anomaly ? "anomaly" : risk > 0.5 ? "high risk" : "nominal"}</span>`;
+    tag.innerHTML = `<span class="chip ${p.is_anomaly ? "warn" : riskCls}">${p.is_anomaly ? "anomaly" : p.limit_exceeded ? "over limit" : risk > 0.5 ? "high risk" : "nominal"}</span>`;
   }
   predsEl.innerHTML = `
     <div class="big-row">
       <div>
-        <div class="big-label">Failure probability</div>
+        <div class="big-label">Risk of failure within ${p.risk_horizon_hours} h</div>
         <div class="big-value" style="color:${color}">${riskPct.toFixed(1)}%</div>
       </div>
       <div style="text-align:right">
-        <div class="big-label">Anomaly score</div>
+        <div class="big-label">Anomaly (alert at 1)</div>
         <div class="big-value" style="font-size:16px">${p.anomaly_score ?? "–"}</div>
       </div>
     </div>
@@ -434,7 +434,7 @@ function renderDiag() {
   }
   el.innerHTML = d.slice(0, 2).map((top) => `
     <div class="diag-item">
-      <div class="diag-mode"><span>${top.failure_mode}</span><span class="kv-inline">${(top.confidence * 100).toFixed(0)}%</span></div>
+      <div class="diag-mode"><span>${top.failure_mode}</span><span class="kv-inline">${top.evidence}σ from healthy</span></div>
       <div class="kv"><span>Supporting signals</span><b>${top.supporting_signals.join(", ") || "–"}</b></div>
       <div class="diag-note">${top.inspection}</div>
     </div>`).join("");
@@ -591,12 +591,45 @@ function drawHealthTrend() {
 window.addEventListener("resize", () => { drawEnergy(); drawHealthTrend(); });
 
 // ---------- websocket ----------
+// Protected server: trade the access key for a session cookie, then reload.
+let asking = false;
+async function askForKey() {
+  if (asking) return;
+  asking = true;
+  const status = await fetch("/api/security/status").catch(() => null);
+  if (!status || status.ok) { asking = false; return; }
+  if (status.status !== 401) {
+    toast((await status.json()).detail);
+    return;
+  }
+  const dialog = document.createElement("dialog");
+  dialog.className = "key-dialog";
+  dialog.innerHTML = `<form method="dialog">
+    <label for="accessKey">Access key</label>
+    <input id="accessKey" type="password" autocomplete="current-password" required />
+    <p role="alert"></p>
+    <button class="btn-primary">Open the twin</button></form>`;
+  document.body.append(dialog);
+  dialog.addEventListener("cancel", (ev) => ev.preventDefault());
+  dialog.querySelector("form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const res = await fetch("/api/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: dialog.querySelector("input").value }),
+    });
+    if (res.ok) location.reload();
+    else dialog.querySelector("p").textContent = "This key is not recognised.";
+  });
+  dialog.showModal();
+}
+
 let ws;
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onopen = () => { connEl.textContent = "LIVE"; connEl.style.color = "var(--ok)"; };
-  ws.onclose = () => { connEl.textContent = "RECONNECTING"; setTimeout(connect, 2000); };
+  ws.onclose = () => { connEl.textContent = "RECONNECTING"; askForKey(); setTimeout(connect, 2000); };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "tick" || msg.type === "snapshot") {
@@ -663,7 +696,7 @@ faultEl.addEventListener("change", async () => {
   try {
     const res = await fetch("/api/sim/faults", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Role": "engineer" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ rate }),
     });
     const data = await res.json();
@@ -694,7 +727,7 @@ document.getElementById("runSim").addEventListener("click", async () => {
   const data = await res.json();
   let html = "";
   Object.entries(data).forEach(([name, r]) => {
-    html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · fail ${(r.prediction.failure_probability*100).toFixed(1)}% · RUL ${r.prediction.remaining_useful_life_hours} h${r.prediction.is_anomaly ? " · anomaly" : ""}</div>`;
+    html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · risk 72 h ${(r.prediction.failure_probability*100).toFixed(1)}% · RUL ${r.prediction.remaining_useful_life_hours} h${r.prediction.is_anomaly ? " · anomaly" : ""}</div>`;
     (r.recommendations || []).forEach((rec) => { html += `<div class="rec">${rec}</div>`; });
   });
   document.getElementById("simout").innerHTML = html || '<div class="empty">No impact.</div>';
@@ -743,6 +776,7 @@ function toast(msg, info = false) {
 // ---------- alerts list ----------
 async function refreshAlerts() {
   const res = await fetch("/api/alerts");
+  if (!res.ok) return;
   const data = await res.json();
   const el = document.getElementById("alerts");
   el.innerHTML = data.slice(0, 12).map((a) => {
@@ -757,6 +791,7 @@ async function refreshAlerts() {
 // ---------- maintenance ----------
 async function refreshMaint() {
   const res = await fetch("/api/maintenance");
+  if (!res.ok) return;
   const data = await res.json();
   const el = document.getElementById("maint");
   el.innerHTML = data.map((m) => `
@@ -770,6 +805,7 @@ async function refreshMaint() {
 // ---------- presets ----------
 async function loadPresets() {
   const res = await fetch("/api/scenarios");
+  if (!res.ok) return; // no key yet: the page reloads once it is given
   const data = await res.json();
   const el = document.getElementById("presets");
   el.innerHTML = "";
@@ -782,7 +818,7 @@ async function loadPresets() {
       const out = await r.json();
       let html = "";
       Object.entries(out).forEach(([name, rr]) => {
-        html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · fail ${(rr.prediction.failure_probability*100).toFixed(1)}% · RUL ${rr.prediction.remaining_useful_life_hours} h</div>`;
+        html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · risk 72 h ${(rr.prediction.failure_probability*100).toFixed(1)}% · RUL ${rr.prediction.remaining_useful_life_hours} h</div>`;
       });
       document.getElementById("simout").innerHTML = html || '<div class="empty">No impact.</div>';
       toast(`Scenario "${s.name}" applied`, true);
@@ -807,7 +843,7 @@ async function openDetail(name) {
     <div class="kv"><span>Vibration</span><b>${latest[name]?.reading?.vibration} mm/s</b></div>
     <div class="kv"><span>Pressure</span><b>${latest[name]?.reading?.pressure} bar</b></div>
     <div class="kv"><span>Energy</span><b>${latest[name]?.reading?.energy} kW</b></div>
-    <div class="kv"><span>Failure probability</span><b>${((p.failure_probability||0)*100).toFixed(1)}%</b></div>
+    <div class="kv"><span>Risk within ${p.risk_horizon_hours ?? 72} h</span><b>${((p.failure_probability||0)*100).toFixed(1)}%</b></div>
     <div class="kv"><span>Remaining useful life</span><b>${p.remaining_useful_life_hours ?? "–"} h</b></div>
     <div class="kv"><span>Health index</span><b>${healthIndex[name]?.health_index?.toFixed(2) ?? "–"}</b></div>
   `;
@@ -910,16 +946,11 @@ selectAsset(selectedAsset);
 refreshInfra();
 setInterval(refreshInfra, 5000);
 
-// ---------- toast on ws alerts ----------
-// patch connect message handling by re-wrapping: already in connect; add toast there
-const _origConnect = connect;
-// We'll monkeypatch by overriding ws.onmessage after connect? Instead modify connect function not possible easily.
-// Re-implement: wrap global connect
-const originalConnect = window.connect;
-// We'll just poll alerts for toasts instead:
+// ---------- toasts for new alerts ----------
 let lastAlertTs = 0;
 setInterval(async () => {
   const res = await fetch("/api/alerts");
+  if (!res.ok) return;
   const data = await res.json();
   if (data.length && data[0].ts > lastAlertTs) {
     toast(`${data[0].type}: ${data[0].message}`);

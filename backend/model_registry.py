@@ -32,7 +32,11 @@ def init():
 
 
 def register_model(name, version, stage="staging", metrics=None):
-    payload = json.dumps(metrics or {})
+    metrics = metrics or {}
+    known = next((m for m in list_models() if (m["name"], m["version"]) == (name, version)), None)
+    if known and (known["stage"], known["metrics"]) == (stage, metrics):
+        return  # same model as at the last start
+    payload = json.dumps(metrics)
     if pg.enabled():
         try:
             pg.execute(

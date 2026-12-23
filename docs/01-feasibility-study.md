@@ -10,7 +10,7 @@ Rationale:
 - Public datasets (CWRU bearing, IMS, PRONOSTIA, Pump datasets) support method validation.
 - A defensible simulator can be built from first-principles pump curves and bearing degradation models.
 
-**Secondary benchmark (methodology only):** NASA C-MAPSS turbofan degradation dataset, used to validate RUL estimation methodology and temporal evaluation. It is never mixed into pump telemetry or presented as pump data.
+**Secondary benchmark (methodology only):** NASA C-MAPSS was considered for RUL. It is not in the repository, so no result is given for it.
 
 ## 2. Physical Equipment Definition
 - **Asset:** Single-stage centrifugal pump with electric motor, coupling, bearings (DE/NDE), mechanical seal, impeller, casing, and baseplate.
@@ -50,14 +50,14 @@ Rationale:
 ## 6. Objectives & Success Metrics
 - **Anomaly detection:** Precision ≥ 0.8, Recall ≥ 0.85, False Alarm Rate ≤ 5%
 - **Fault diagnosis:** Top-1 accuracy ≥ 0.75 on labeled fault scenarios; confidence calibration (ECE ≤ 0.1)
-- **RUL estimation (where labels exist):** RMSE, MAE, NASA scoring (from C-MAPSS benchmark)
+- **RUL estimation:** MAE and margin coverage on unseen simulated lives
 - **Early warning lead time:** median ≥ 24h before failure for critical faults
 - **Energy:** identify ≥ 5% optimization potential in at least one scenario
 
 ## 7. Data Strategy
 - **Simulator:** Configurable pump telemetry simulator with realistic operating states, degradation curves, sensor noise, injected faults, missing data, and duplicates. Clearly labeled as simulated.
 - **Real data:** CWRU/IMS/PRONOSTIA for bearing fault validation; documented provenance, sampling, labels, licensing.
-- **C-MAPSS:** Separate RUL benchmark module, not mixed with pump data.
+- **NASA/IMS:** hours of warning before one real failure.
 
 ## 8. Feasibility Conclusion
 Feasible with a simulator-first approach. Real-hardware integration requires procurement and safety review (ask before purchasing). The architecture supports both simulated and real ingestion through a common schema and ingestion API. All simulated outputs are explicitly labeled.

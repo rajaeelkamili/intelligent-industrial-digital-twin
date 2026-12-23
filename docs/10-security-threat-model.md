@@ -18,22 +18,24 @@
 
 | Threat | Impact | Current control | Gap |
 | --- | --- | --- | --- |
-| Unauthenticated API access | read/modify state | optional `NEXUS_API_KEY`, constant-time compare | no OIDC/JWT, no per-user identity |
-| Role spoofing via `X-Role` | privilege escalation | demo-only role header | must be replaced by real authz |
+| Unauthenticated API access | read/modify state | local calls only without a key; otherwise a key on every `/api` route and on `/ws` | no per-user identity |
+| Role spoofing | privilege escalation | the role comes from the key, never from the caller | shared keys |
+| Another web site using the browser | commands, data theft | no CORS, origin check, `SameSite=Strict` HttpOnly session | none identified |
+| Reading server files | data disclosure | no endpoint takes a path | none identified |
 | MQTT spoofing | false telemetry, wrong decisions | broker reachable only locally by default | anonymous broker in dev compose |
 | MQTT eavesdropping | data disclosure | local network only | no TLS |
 | Replay of old readings | stale state | timestamps + data-quality monitor | no nonce/signature |
-| API key leakage | full access | env var, not committed | no rotation, no per-key scope |
+| API key leakage | access of its role | env var, not committed, never stored by the page | no rotation |
 | SQL injection | data loss | parameterised queries | none identified |
+| Forged audit entries | false history | no endpoint writes the audit log directly | none identified |
 | SQLite file tampering | false audit trail | local volume permissions | no hash-chaining |
-| Model poisoning via CSV upload | wrong scores | path is operator-supplied, not user upload | no schema allow-list |
 | Denial of service | unavailable twin | bounded buffers, background loop | no rate limiting |
 | Dependency compromise | supply chain | pinned minimum versions | no lockfile/SBOM |
 
 ## 4. Deployment requirements
 
 - Put the API behind a reverse proxy with TLS and real authentication.
-- Enable `NEXUS_API_KEY` at minimum; prefer OIDC in front of the proxy.
+- Set `NEXUS_API_KEY` (required by the compose file); prefer OIDC in front of the proxy.
 - Enable MQTT authentication and TLS; disable anonymous access.
 - Segment OT and IT networks; do not expose the broker or databases publicly.
 - Restrict `docker compose` ports to localhost in production.
@@ -50,6 +52,6 @@
 ## 6. Residual risk
 
 The project remains a research/demonstration platform. The largest residual
-risks are (1) trusting simulated failure probabilities, (2) weak authentication
-if the API is exposed, and (3) anonymous MQTT in the development compose file.
+risks are (1) trusting simulated failure probabilities, (2) shared keys
+instead of named users, and (3) anonymous MQTT in the development compose file.
 All three must be closed before a field pilot.

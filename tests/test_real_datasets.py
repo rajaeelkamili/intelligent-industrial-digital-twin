@@ -1,44 +1,44 @@
-"""Regression tests against the derived real datasets, when present.
-
-The real feature CSVs and provenance are committed, so these tests run on a
-fresh clone. They are skipped only if the files were removed.
-"""
+"""The conclusions written in reports/benchmark-report.md, on the committed real data."""
 
 import os
 
 import pytest
 
-from backend.datasets.cwru import evaluate as evaluate_cwru
-from backend.datasets.ims import evaluate_rul
+from backend.datasets import cwru, ims
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REAL = os.path.join(ROOT, "data", "real")
-CW = os.path.join(REAL, "cwru_features.csv")
-IM = os.path.join(REAL, "ims_features.csv")
+REAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "real")
 
 
-@pytest.mark.skipif(not os.path.exists(CW), reason="real CWRU features not prepared")
-def test_real_cwru_scores_and_excludes_metadata():
-    result = evaluate_cwru(CW)
-    assert result["rows"] > 20
-    assert result["metrics"]["f1"] >= 0.5
-    assert "severity" not in result["features"]
-    assert "fault" not in result["features"]
-    assert "spec_centroid" in result["features"]
-    assert "band1" in result["features"]
+def test_cwru_is_scored_on_unseen_faults_with_its_uncertainty():
+    result = cwru.evaluate(os.path.join(REAL, "cwru_features.csv"))
+    assert result["faults_detected"]["count"] >= 34
+    # four healthy recordings cannot prove a low false-alarm rate
+    assert result["false_alarms"]["of"] == 4
+    assert result["false_alarms"]["interval_95"][1] > 0.5
+    assert not {"severity", "fault", "load"} & set(result["features"])
 
 
-@pytest.mark.skipif(not os.path.exists(IM), reason="real IMS features not prepared")
-def test_real_ims_scores_and_excludes_identifiers():
-    result = evaluate_rul(IM)
-    assert result["rows"] > 20
-    assert result["metrics"]["rmse"] >= 0.0
-    assert result["metrics"]["skill_score"] >= 0.0
-    assert "bearing" not in result["features"]
-    assert "rul" not in result["features"]
-    assert result["health_index"]["feature"] == "rms"
-    warning = result["early_warning"]
-    assert warning["evaluated"] is True
-    assert warning["detected"] is True
-    assert warning["lead_days"] > 0
-    assert warning["threshold"] > 1.0
+def test_ims_failed_bearing_warns_first_and_whatever_the_settings():
+    result = ims.evaluate(os.path.join(REAL, "ims_features.csv"))
+    warnings = result["warning_hours"]
+    assert warnings[1] == max(h for h in warnings.values() if h is not None)
+    assert all(s["warning_hours"] > 48 for s in result["settings_tried"])
+
+
+def test_ims_alarm_ignores_the_future(tmp_path):
+    import pandas as pd
+
+    df = pd.read_csv(os.path.join(REAL, "ims_features.csv"))
+    files = sorted(df["file"].unique())
+    cut = tmp_path / "cut.csv"
+    df[df["file"].isin(files[:60])].to_csv(cut, index=False)
+    full = ims.evaluate(os.path.join(REAL, "ims_features.csv"))
+    part = ims.evaluate(cut)
+    assert part["threshold"] == full["threshold"]
+    removed = (len(files) - 60) * ims.HOURS_PER_STEP
+    assert part["warning_hours"][1] == pytest.approx(full["warning_hours"][1] - removed, abs=0.2)
+
+
+@pytest.mark.parametrize("hits,total,expected", [(0, 4, [0.0, 0.602]), (36, 36, [0.903, 1.0])])
+def test_exact_interval(hits, total, expected):
+    assert cwru.interval(hits, total) == expected
