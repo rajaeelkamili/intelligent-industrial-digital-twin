@@ -17,13 +17,14 @@ from pydantic import BaseModel, Field
 
 from backend import config
 from backend.audit import log, recent
-from backend.data.generator import EQUIPMENT, PULL, WEAR_EFFECT
+from backend.data.generator import BASELINES, EQUIPMENT, PULL, TEMPERATURE_LIMIT, VIBRATION_LIMIT, WEAR_EFFECT
 from backend.datasets import cwru, ims
 from backend.db import pg
 from backend.db.store import create_store
 from backend.health_index import compute_health_index
 from backend.iot import mqtt_ingestion
 from backend.model_registry import list_models, register_model
+from backend.planning import STOP_HOURS
 from backend.plant import Plant
 from backend.quality import assess_history
 from backend.report import generate_report
@@ -88,10 +89,14 @@ async def live():
             new_alerts = [a for a in plant.alerts if a["ts"] > last_alert]
             if new_alerts:
                 last_alert = new_alerts[0]["ts"]
+            for alert in new_alerts:
+                if alert["type"] in ("REPAIRED", "STOP_DUE"):
+                    log("system", alert["type"].lower(), alert["equipment_id"])
             payload = {
                 "type": "tick",
                 "ts": time.time(),
                 "data": plant.snapshot(),
+                "stops": plant.planned_stops(),
                 "alerts": new_alerts,
                 "drift": drift,
             }
@@ -198,6 +203,23 @@ async def list_equipment():
     return EQUIPMENT
 
 
+@app.get("/api/machines")
+async def machines():
+    """What does not change: healthy levels, limits, and the error margin of each model."""
+    return {
+        "limits": {"temperature": TEMPERATURE_LIMIT, "vibration": VIBRATION_LIMIT},
+        "machines": {
+            e: {"healthy": BASELINES[e], "margin_hours": round(plant.models.life[e].margin)} for e in EQUIPMENT
+        },
+    }
+
+
+@app.get("/api/trace")
+async def trace():
+    """Recent hours of every machine: the four signals, the hours left and the risk."""
+    return {e: list(rows) for e, rows in plant.trace.items()}
+
+
 @app.get("/api/snapshot")
 async def snapshot():
     return plant.snapshot()
@@ -296,17 +318,21 @@ class SimRequest(BaseModel):
     degradation_delta: float = Field(0.0, ge=0, le=1, allow_inf_nan=False)
 
 
-def simulated(body: SimRequest):
-    targets = [known(body.equipment_id)] if body.equipment_id else EQUIPMENT
+def shift_of(body: SimRequest):
+    """The lasting change of each signal."""
     # extra wear is not a sensor: translate it into what the sensors would show
     wear = {s: body.degradation_delta * effect / PULL for s, effect in WEAR_EFFECT.items()}
-    shift = {
+    return {
         "temperature": body.temperature_delta + wear["temperature"],
         "vibration": body.vibration_delta + wear["vibration"],
         "pressure": body.pressure_delta,
         "energy": body.energy_delta,
     }
-    results = {e: plant.what_if(e, shift) for e in targets}
+
+
+def simulated(body: SimRequest):
+    targets = [known(body.equipment_id)] if body.equipment_id else EQUIPMENT
+    results = {e: plant.what_if(e, shift_of(body)) for e in targets}
     return {e: r for e, r in results.items() if r}
 
 
@@ -317,7 +343,10 @@ async def simulate(body: SimRequest):
 
 @app.get("/api/scenarios")
 async def list_scenarios():
-    return [{"name": name, "params": params} for name, params in SCENARIOS.items()]
+    return [
+        {"name": name, "params": params, "shift": shift_of(SimRequest(**params))}
+        for name, params in SCENARIOS.items()
+    ]
 
 
 @app.post("/api/scenarios/{name}/run", dependencies=[Depends(require("simulate"))])
@@ -343,30 +372,42 @@ async def set_sim_faults(body: FaultRateRequest, role: str = Depends(require("si
     return {"fault_rate": rate}
 
 
-# ---------- replay ----------
-@app.post("/api/replay/load/{equipment_id}", dependencies=[Depends(require("simulate"))])
-async def replay_load(equipment_id: str = Depends(known)):
-    plant.replay.load(equipment_id)
-    return plant.replay.progress()
+# ---------- stops ----------
+def stops():
+    return {"stop_hours": STOP_HOURS, "stops": plant.planned_stops()}
 
 
-@app.post("/api/replay/step", dependencies=[Depends(require("simulate"))])
-async def replay_step():
-    reading = plant.replay.step()
-    if reading is None:
-        return {"done": True}
-    seen = plant.replay.series[: plant.replay.cursor]
-    return {
-        "reading": reading,
-        "prediction": plant.models.assess(reading["equipment_id"], seen),
-        "progress": plant.replay.progress(),
-    }
+@app.get("/api/stops")
+async def get_stops():
+    return stops()
 
 
-@app.post("/api/replay/reset", dependencies=[Depends(require("simulate"))])
-async def replay_reset():
-    plant.replay.reset()
-    return plant.replay.progress()
+class StopRequest(BaseModel):
+    in_hours: int = Field(ge=0, le=20000)
+
+
+@app.put("/api/stops/{equipment_id}")
+async def plan_stop(body: StopRequest, equipment_id: str = Depends(known), role: str = Depends(require("plan"))):
+    plant.plan_stop(equipment_id, body.in_hours)
+    log(role, "plan_stop", equipment_id, {"in_hours": body.in_hours})
+    return stops()
+
+
+@app.delete("/api/stops/{equipment_id}")
+async def cancel_stop(equipment_id: str = Depends(known), role: str = Depends(require("plan"))):
+    plant.cancel_stop(equipment_id)
+    log(role, "cancel_stop", equipment_id)
+    return stops()
+
+
+@app.post("/api/stops/suggest")
+async def place_all_stops(role: str = Depends(require("plan"))):
+    """Plan every stop at the latest safe moment, one machine at a time."""
+    suggested = plant.suggested_stops()
+    for equipment_id, in_hours in suggested.items():
+        plant.plan_stop(equipment_id, in_hours)
+    log(role, "plan_all_stops", "plant", suggested)
+    return stops()
 
 
 # ---------- administration ----------
@@ -415,7 +456,7 @@ async def websocket_endpoint(ws: WebSocket):
         return
     await ws.accept()
     try:
-        await ws.send_text(json.dumps({"type": "snapshot", "data": plant.snapshot()}))
+        await ws.send_text(json.dumps({"type": "snapshot", "data": plant.snapshot(), "stops": plant.planned_stops()}))
         clients.add(ws)
         while True:
             await ws.receive_text()

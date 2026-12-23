@@ -92,6 +92,17 @@ dropped and the simulator leaves it alone. It takes over again after 60 seconds 
 silence. `GET /api/storage/status` shows the source of each machine, the
 connection, and the number of refused messages with the last reason.
 
+## Planning stops
+
+One crew does one stop at a time, 24 hours each. `POST /api/stops/suggest` places every
+stop as late as possible, 48 hours before the low end of the remaining-life interval. When
+the machines are too close to their end for that, the most urgent goes first and the
+interface shows which stops come too late.
+
+When its time comes, a simulated machine is repaired and starts a new life. For a machine
+that sends real readings, the stop only writes a reminder in the journal. Planned stops are
+kept in memory: they do not survive a restart. Changes are written to the audit log.
+
 ## Data quality
 
 `backend/quality.py` scores each asset 0..1 from:
@@ -104,8 +115,8 @@ connection, and the number of refused messages with the last reason.
 - staleness of the latest reading (5 %)
 
 Because a defective reading counts as affected, a sensor that drops every other
-sample cannot hide behind a large clean window. The result is shown in the
-topbar (`DATA OK|DEGRADED|POOR xx%`). A low score is a reason to inspect
+sample cannot hide behind a large clean window. The result is shown in
+the **Plant** window. A low score is a reason to inspect
 sensors, not a failure prediction.
 
 ## Health index
@@ -125,10 +136,7 @@ curl http://127.0.0.1:8000/api/health-index
 curl http://127.0.0.1:8000/api/health-index/Pump-A?window=8
 ```
 
-The topbar shows the worst asset (`HI <asset> <index>`), colour-coded by band.
-The HEALTH INDEX TREND card (above the scenario panel) plots the last 120
-samples per asset with dashed guides at the 1.15 and 1.50 bands, refreshed
-every 5 s from `/api/health-index`. The same idea gives the alarm of the IMS
+The same idea gives the alarm of the IMS
 benchmark.
 
 ## Controlled sensor-fault injection
@@ -151,8 +159,7 @@ curl -X POST http://127.0.0.1:8000/api/sim/faults \
 - Raw readings feed `/api/data-quality`; cleaned readings feed the twin, models
   and charts. Both are visible, so imputation is never silent.
 - Set `NEXUS_SIM_FAULT_RATE=0.05` to start with injection enabled.
-- The dashboard exposes the same control as a **Sensor fault rate** slider in the
-  scenario panel, so injection and imputation can be demonstrated live.
+- The **Plant** window of the interface has the same control.
 
 The default is `0` (clean telemetry). Reset (`POST /api/reset`) clears the
 fault rate counters and imputation state.

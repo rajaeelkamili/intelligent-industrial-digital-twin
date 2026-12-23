@@ -57,6 +57,11 @@ class DriftMonitor:
         if equipment_id in self.recent and all(reading.get(s) is not None for s in SIGNALS):
             self.recent[equipment_id].append(_row(reading))
 
+    def forget(self, equipment_id):
+        """Start collecting again for one asset, after a repair for instance."""
+        if equipment_id in self.recent:
+            self.recent[equipment_id].clear()
+
     def reset(self):
         self.recent = {e: deque(maxlen=self.window) for e in self.baseline}
 

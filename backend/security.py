@@ -20,8 +20,8 @@ from starlette.requests import HTTPConnection
 
 PERMISSIONS = {
     "viewer": {"read"},
-    "engineer": {"read", "simulate"},
-    "admin": {"read", "simulate", "reset"},
+    "engineer": {"read", "simulate", "plan"},
+    "admin": {"read", "simulate", "plan", "reset"},
 }
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 COOKIE = "nexus_session"

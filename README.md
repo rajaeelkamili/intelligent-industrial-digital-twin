@@ -18,15 +18,24 @@ generator, each with its own models. The live
 telemetry in this repository is **simulated** and labelled as such. No
 real-world performance is claimed anywhere in the project.
 
-![NEXUS dashboard: 3D twin, vitals, predictions and scenario simulation](docs/screenshots/dashboard.webp)
+![Four rotors in their casings; the pump is being tested with a hotter, shakier setting](docs/screenshots/clearance.webp)
 
-*Simulated telemetry, captured shortly after a plant reset.*
+*Each rotor grows towards its casing as its temperature or vibration nears the limit, and
+takes the colour of heated steel. Pull one to ask "what if": the dashed circle is where the
+real machine is. Simulated telemetry.*
+
+![Four strips that tear at the estimated end of life, with the planned stops](docs/screenshots/stops.webp)
+
+*Each strip tears where the life is expected to end; the hatching is the margin of error.
+Drag a stop to plan it. When its time comes, the simulated machine is repaired and starts a
+new life.*
 
 ## What is implemented
 
 | Area | Module | Status |
 | --- | --- | --- |
-| Digital twin | `frontend/` + Three.js, WebSocket feed | live |
+| Interface: clearance and stops | `frontend/`, plain JavaScript, WebSocket feed | live |
+| Maintenance planning, one crew | `backend/planning.py` | live |
 | Live state, one path for every reading | `backend/plant.py` | live |
 | Telemetry simulator | `backend/data/generator.py` | labelled simulated |
 | Anomaly detection | one detector per machine, `backend/ml/anomaly.py` | live |
@@ -37,7 +46,7 @@ real-world performance is claimed anywhere in the project.
 | Recommendations | `backend/services/recommender.py` | live |
 | Energy | change against the healthy level, `/api/energy` | live |
 | Scenario simulation | `/api/simulate` | live |
-| Historical replay | `backend/replay.py` | live |
+| Going back in time | last 300 readings, `/api/trace` | live |
 | Model registry | `backend/model_registry.py` | live |
 | Drift monitoring | PSI per asset and signal, `backend/drift.py` | live |
 | Audit log | SQLite, `backend/audit.py` | live |
@@ -89,6 +98,14 @@ then asks for a key, and each key gives its role.
 python -m pytest -q
 ```
 
+The interface is tested in a real browser, accessibility included:
+
+```bash
+pip install -r requirements-browser.txt
+playwright install chromium
+python -m pytest -q -o addopts= tests/browser
+```
+
 ## Key endpoints
 
 | Endpoint | Purpose |
@@ -97,6 +114,9 @@ python -m pytest -q
 | `POST /api/session` | trade a key for a browser session |
 | `GET /api/security/status` | current role |
 | `GET /api/snapshot` | current state of every machine |
+| `GET /api/trace` | recent hours of every machine |
+| `GET /api/stops`, `PUT` and `DELETE /api/stops/{id}` | planned stops (engineer to change them) |
+| `POST /api/stops/suggest` | plan every stop at the latest safe moment (engineer) |
 | `POST /api/simulate` | what-if: a lasting change on one or all machines |
 | `GET /api/drift` | PSI + drift status |
 | `GET /api/audit` | audit trail |

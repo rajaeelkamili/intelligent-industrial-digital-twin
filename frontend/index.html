@@ -2,184 +2,101 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NEXUS — Industrial Digital Twin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NEXUS, the clearance left in each machine</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=13" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js"
-      }
-    }
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23dfe3e4' stroke='%23171b20' stroke-width='5'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23a8653a'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <div id="app">
-    <canvas id="bg"></canvas>
+  <header class="bar">
+    <strong class="name">NEXUS</strong>
+    <nav aria-label="Screens">
+      <a href="#clearance">Clearance</a>
+      <a href="#stops">Stops</a>
+    </nav>
+    <span class="link" id="link" role="status">Connecting</span>
+    <button type="button" id="freeze" aria-pressed="false">Freeze motion</button>
+    <button type="button" id="openPlant">Plant</button>
+  </header>
 
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark"></span>
-        <div class="brand-text">
-          <strong>NEXUS</strong>
-          <span>Industrial digital twin</span>
-        </div>
+  <main>
+    <section id="clearance" aria-labelledby="headline">
+      <div class="head">
+        <h1 id="headline">Measuring</h1>
+        <div class="scale"><span>cool</span><i></i><span id="hot">78 °C</span></div>
       </div>
+      <div class="rotors" id="rotors" role="group" aria-label="Machines"></div>
 
-      <div class="status-strip">
-        <div class="stat"><span>ASSETS</span><b id="statAssets">4</b></div>
-        <div class="stat"><span>HEALTHY</span><b id="statHealthy">–</b></div>
-        <div class="stat"><span>ALERTS</span><b id="alertcount">0</b></div>
-        <div class="stat"><span>WORST ASSET</span><b id="statWorst">–</b></div>
-      </div>
-
-      <div class="top-actions">
-        <span class="pill" id="conn">CONNECTING</span>
-        <span class="clock" id="clock">--:--:--</span>
-      </div>
-    </header>
-
-    <main class="workspace">
-      <aside class="col col-fleet">
-        <div class="col-head">
-          <h2>Fleet</h2>
-          <span>select an asset</span>
-        </div>
-        <div id="vitals" class="fleet-list"></div>
-        <div class="col-foot">
-          <div class="foot-row"><span>Worst health</span><b id="healthPill">–</b></div>
-          <div class="foot-row"><span>Drift</span><b id="driftPill">–</b></div>
-          <div class="foot-row"><span>Data quality</span><b id="qualityPill">–</b></div>
-          <div class="foot-row"><span>Storage</span><b id="storagePill">–</b></div>
-        </div>
-      </aside>
-
-      <section class="col col-twin">
-        <div class="twin-head">
-          <div class="twin-title">
-            <h2 id="twinTitle">Pump-A</h2>
-            <span id="twinSub">Live twin · synthetic telemetry</span>
-          </div>
-          <div class="twin-badges" id="twinBadges"></div>
-        </div>
-
-        <div class="twin-stage" id="twinStage">
-          <div id="scene"></div>
-          <div class="stage-note">drag to orbit · click to select · double-click for history</div>
-        </div>
-
-        <div class="chart-row">
-          <div class="card chart-card">
-            <div class="card-head">
-              <h3>Health index</h3>
-              <span>watch 1.15 · degrading 1.50</span>
-            </div>
-            <canvas id="hiChart"></canvas>
-          </div>
-          <div class="card chart-card">
-            <div class="card-head">
-              <h3>Energy pulse</h3>
-              <span>kW · last 80 samples</span>
-            </div>
-            <canvas id="energyChart"></canvas>
+      <div class="bench">
+        <div class="machine">
+          <h2 id="machine"></h2>
+          <p id="facts"></p>
+          <p id="advice"></p>
+          <div class="buttons">
+            <button type="button" class="solid" id="toStops">Plan its stop</button>
+            <button type="button" id="live" hidden>Back to live</button>
           </div>
         </div>
-      </section>
 
-      <aside class="col col-detail">
-        <div class="col-head">
-          <h2>Asset detail</h2>
-          <span id="detailName">Pump-A</span>
-        </div>
+        <fieldset class="trial" id="trial">
+          <legend>What if</legend>
+          <label for="dt">Temperature <output id="dtOut" for="dt">0 °C</output></label>
+          <input id="dt" type="range" min="-15" max="30" step="0.5" value="0" />
+          <label for="dv">Vibration <output id="dvOut" for="dv">0 mm/s</output></label>
+          <input id="dv" type="range" min="-2" max="5" step="0.05" value="0" />
+          <div class="buttons" id="scenarios"></div>
+        </fieldset>
 
-        <div class="card">
-          <div class="card-head">
-            <h3>Condition</h3>
-            <span id="conditionTag"></span>
+        <div class="past">
+          <div class="pastHead">
+            <h2 id="pastTitle">Last hours</h2>
+            <p class="key"><span class="t">Temperature</span><span class="v">Vibration</span></p>
           </div>
-          <div id="preds"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Diagnosis</h3></div>
-          <div id="diag"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Sensor health</h3></div>
-          <div id="shealth"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Actions</h3></div>
-          <div id="recs"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Alert log</h3></div>
-          <div id="alerts"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Maintenance queue</h3></div>
-          <div id="maint"></div>
-        </div>
-      </aside>
-    </main>
-
-    <footer class="dock">
-      <div class="card dock-card dock-sim">
-        <div class="card-head">
-          <h3>Scenario</h3>
-          <span>what-if simulation</span>
-        </div>
-        <div class="control-grid">
-          <label>Target <select id="simTarget"><option value="">ALL ASSETS</option></select></label>
-          <label>ΔTemp <input type="range" id="dT" min="-10" max="20" value="0"><span id="dTv">0</span></label>
-          <label>ΔVib <input type="range" id="dV" min="-2" max="4" step="0.1" value="0"><span id="dVv">0</span></label>
-          <label>ΔPress <input type="range" id="dP" min="-2" max="2" step="0.1" value="0"><span id="dPv">0</span></label>
-          <label>ΔDeg <input type="range" id="dD" min="0" max="0.5" step="0.01" value="0"><span id="dDv">0</span></label>
-          <label>Sensor faults <input type="range" id="faultRate" min="0" max="0.5" step="0.01" value="0"><span id="faultRateV">0</span></label>
-          <div id="presets" class="presets"></div>
-          <button id="runSim" class="btn-primary">Run simulation</button>
-          <button id="resetBtn" class="btn-ghost">Reset plant</button>
+          <svg id="trace" viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <label class="sr" for="ago">Go back in time</label>
+          <input id="ago" type="range" min="0" max="1" step="1" value="1" />
         </div>
       </div>
+      <p class="sr" id="said" aria-live="polite"></p>
+    </section>
 
-      <div class="card dock-card dock-out">
-        <div class="card-head"><h3>Projection</h3></div>
-        <div class="simout" id="simout">Run a simulation to see the projected impact.</div>
+    <section id="stops" aria-labelledby="stopsHeadline" hidden>
+      <div class="head">
+        <h1 id="stopsHeadline">Stops</h1>
+        <button type="button" class="solid" id="placeAll">Place every stop</button>
       </div>
+      <div class="strips" id="strips"></div>
+      <p class="stopsSaid" id="stopsSaid" aria-live="polite"></p>
+    </section>
+  </main>
 
-      <div class="card dock-card dock-replay">
-        <div class="card-head">
-          <h3>Replay</h3>
-          <span id="replayProgress">idle</span>
-        </div>
-        <div class="replay">
-          <label>Asset <select id="replayAsset"></select></label>
-          <button id="replayLoad" class="btn-ghost">Load</button>
-          <button id="replayStep" class="btn-ghost">Step</button>
-          <button id="replayReset" class="btn-ghost">Reset</button>
-        </div>
-      </div>
-    </footer>
-
-    <div id="toasts"></div>
-
-    <div id="modal" class="modal hidden">
-      <div class="modal-card">
-        <button id="closeModal" class="close" aria-label="Close">×</button>
-        <h2 id="modalTitle"></h2>
-        <div id="modalBody"></div>
-        <canvas id="modalChart"></canvas>
-      </div>
+  <dialog id="plant" aria-labelledby="plantTitle">
+    <div class="head">
+      <h2 id="plantTitle">Plant</h2>
+      <button type="button" id="closePlant">Close</button>
     </div>
-  </div>
+    <dl id="plantFacts"></dl>
+    <h3>Journal</h3>
+    <ol id="journal" tabindex="0" aria-label="Journal"></ol>
+    <div id="plantControls">
+      <label for="faults">Faulty sensor readings <output id="faultsOut" for="faults">0 %</output></label>
+      <input id="faults" type="range" min="0" max="0.5" step="0.01" value="0" />
+      <button type="button" id="reset">Start the plant again</button>
+    </div>
+  </dialog>
 
-  <script type="module" src="/static/app.js?v=13"></script>
+  <dialog id="keyDialog" aria-label="Locked plant">
+    <form method="dialog">
+      <label for="key">Access key</label>
+      <input id="key" type="password" autocomplete="current-password" required />
+      <p id="keyError" role="alert"></p>
+      <button class="solid">Open the plant</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>

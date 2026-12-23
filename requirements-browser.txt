@@ -1,0 +1,4 @@
+-r requirements-test.txt
+uvicorn[standard]>=0.27
+pytest-playwright>=0.5
+axe-playwright-python>=0.1.4

@@ -28,7 +28,7 @@
 - Recommendations with evidence & approval.
 
 ## Phase 6 — Visualization & Dashboard (Week 7-8)
-- Three.js digital twin, charts, alerts, maintenance view.
+- Rotors, what-if, recent hours, planned stops.
 
 ## Phase 7 — Hardening (Week 8-9)
 - Tests, security, audit logs, docs, deployment.
