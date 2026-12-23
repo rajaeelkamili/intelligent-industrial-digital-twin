@@ -363,7 +363,7 @@ function renderFleet() {
       </div>
       <div class="fc-metrics">
         <div class="fc-metric"><span>Health</span><b class="${cls}">${hiValue}</b></div>
-        <div class="fc-metric"><span>Fail risk</span><b class="${riskCls}">${(risk * 100).toFixed(0)}%</b></div>
+        <div class="fc-metric"><span>Fail risk</span><b class="${riskCls}">${percent(p.failure_probability, 0)}</b></div>
         <div class="fc-metric"><span>RUL</span><b>${rul} h</b></div>
       </div>
       <div class="fc-bar"><i style="width:${Math.min(100, risk * 100)}%;background:${barColor}"></i></div>
@@ -383,8 +383,13 @@ function renderTwinHead() {
   const riskCls = risk > 50 ? "danger" : risk > 20 ? "warn" : "ok";
   document.getElementById("twinBadges").innerHTML = `
     <span class="chip ${cls}">${status}</span>
-    <span class="chip ${riskCls}">risk ${risk.toFixed(0)}%</span>
+    <span class="chip ${riskCls}">risk ${percent(p.failure_probability, 0)}</span>
     ${p.is_anomaly ? '<span class="chip danger">anomaly</span>' : ""}`;
+}
+
+// No estimate yet is not a risk of zero.
+function percent(value, digits = 1) {
+  return value == null ? "–" : `${(value * 100).toFixed(digits)}%`;
 }
 
 function renderCondition() {
@@ -407,7 +412,7 @@ function renderCondition() {
     <div class="big-row">
       <div>
         <div class="big-label">Risk of failure within ${p.risk_horizon_hours} h</div>
-        <div class="big-value" style="color:${color}">${riskPct.toFixed(1)}%</div>
+        <div class="big-value" style="color:${color}">${percent(p.failure_probability)}</div>
       </div>
       <div style="text-align:right">
         <div class="big-label">Anomaly (alert at 1)</div>
@@ -727,7 +732,7 @@ document.getElementById("runSim").addEventListener("click", async () => {
   const data = await res.json();
   let html = "";
   Object.entries(data).forEach(([name, r]) => {
-    html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · risk 72 h ${(r.prediction.failure_probability*100).toFixed(1)}% · RUL ${r.prediction.remaining_useful_life_hours} h${r.prediction.is_anomaly ? " · anomaly" : ""}</div>`;
+    html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · risk 72 h ${percent(r.prediction.failure_probability)} · RUL ${r.prediction.remaining_useful_life_hours ?? "–"} h${r.prediction.is_anomaly ? " · anomaly" : ""}</div>`;
     (r.recommendations || []).forEach((rec) => { html += `<div class="rec">${rec}</div>`; });
   });
   document.getElementById("simout").innerHTML = html || '<div class="empty">No impact.</div>';
@@ -818,7 +823,7 @@ async function loadPresets() {
       const out = await r.json();
       let html = "";
       Object.entries(out).forEach(([name, rr]) => {
-        html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · risk 72 h ${(rr.prediction.failure_probability*100).toFixed(1)}% · RUL ${rr.prediction.remaining_useful_life_hours} h</div>`;
+        html += `<div class="sim-line"><b style="color:${cssColor(COLORS[name])}">${name}</b> · risk 72 h ${percent(rr.prediction.failure_probability)} · RUL ${rr.prediction.remaining_useful_life_hours ?? "–"} h</div>`;
       });
       document.getElementById("simout").innerHTML = html || '<div class="empty">No impact.</div>';
       toast(`Scenario "${s.name}" applied`, true);
@@ -843,7 +848,7 @@ async function openDetail(name) {
     <div class="kv"><span>Vibration</span><b>${latest[name]?.reading?.vibration} mm/s</b></div>
     <div class="kv"><span>Pressure</span><b>${latest[name]?.reading?.pressure} bar</b></div>
     <div class="kv"><span>Energy</span><b>${latest[name]?.reading?.energy} kW</b></div>
-    <div class="kv"><span>Risk within ${p.risk_horizon_hours ?? 72} h</span><b>${((p.failure_probability||0)*100).toFixed(1)}%</b></div>
+    <div class="kv"><span>Risk within ${p.risk_horizon_hours ?? 72} h</span><b>${percent(p.failure_probability)}</b></div>
     <div class="kv"><span>Remaining useful life</span><b>${p.remaining_useful_life_hours ?? "–"} h</b></div>
     <div class="kv"><span>Health index</span><b>${healthIndex[name]?.health_index?.toFixed(2) ?? "–"}</b></div>
   `;

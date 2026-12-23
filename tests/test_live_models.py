@@ -61,7 +61,7 @@ def test_no_estimate_before_enough_history(models):
     assert result["is_anomaly"] is False
 
 
-def test_the_simulator_secrets_never_reach_the_api(client):
+def test_the_simulator_secrets_never_reach_the_api(client, running):
     text = client.get("/api/snapshot").text + client.get("/api/history/Pump-A").text
     assert "Pump-A" in text
     assert not any(f'"{secret}"' in text for secret in GROUND_TRUTH)
@@ -109,7 +109,7 @@ def test_fast_and_live_simulators_share_the_same_physics():
             assert np.mean(live[e], axis=0) == pytest.approx(fast, rel=tolerance)
 
 
-def test_what_if_changes_nothing_and_every_scenario_answers(client):
+def test_what_if_changes_nothing_and_every_scenario_answers(client, running):
     before = list(plant.history["Pump-A"])
     for scenario in client.get("/api/scenarios").json():
         results = client.post(f"/api/scenarios/{scenario['name']}/run").json()
@@ -121,7 +121,7 @@ def test_what_if_changes_nothing_and_every_scenario_answers(client):
     assert "overload" in [d["failure_mode"] for d in spike["Pump-A"]["diagnosis"]]
 
 
-def test_more_wear_never_means_more_life(client):
+def test_more_wear_never_means_more_life(client, running):
     lives = [
         client.post("/api/simulate", json={"equipment_id": "Pump-A", "degradation_delta": w}).json()["Pump-A"][
             "prediction"]["remaining_useful_life_hours"]
@@ -129,3 +129,11 @@ def test_more_wear_never_means_more_life(client):
     ]
     assert lives[0] > 5 * lives[-1]
     assert all(a + 60 >= b for a, b in zip(lives, lives[1:], strict=False))  # the plant ticks between calls
+
+
+def test_a_plant_that_just_started_says_it_does_not_know(client):
+    plant.reset()
+    plant.tick()
+    result = client.post("/api/scenarios/energy_spike/run").json()["Pump-A"]["prediction"]
+    assert result["failure_probability"] is None
+    assert result["remaining_useful_life_hours"] is None

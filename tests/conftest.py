@@ -23,3 +23,11 @@ def access():
     yield main.access
     main.access.keys = before
     main.access.sessions.clear()
+
+
+@pytest.fixture
+def running(client):
+    """A plant with enough history for every estimate, whatever ran before."""
+    main.plant.reset()
+    for _ in range(40):
+        main.plant.tick()
