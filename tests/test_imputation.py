@@ -53,7 +53,7 @@ def test_generator_clean_when_rate_is_zero():
 def test_quality_detects_injected_faults():
     gen = TelemetryGenerator(fault_rate=1.0)
     readings = []
-    for i in range(40):
+    for _ in range(40):
         readings.extend(gen.tick().values())
     result = assess_series(readings, now=max(r["timestamp"] for r in readings))
     assert result["missing"] > 0

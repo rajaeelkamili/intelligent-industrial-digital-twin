@@ -1,15 +1,8 @@
-from fastapi.testclient import TestClient
-from backend.main import app
-
-client = TestClient(app)
-
-
-def test_health():
+def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200
     assert r.json()["status"] == "healthy"
 
 
-def test_root():
-    r = client.get("/")
-    assert r.status_code == 200
+def test_root(client):
+    assert client.get("/").status_code == 200

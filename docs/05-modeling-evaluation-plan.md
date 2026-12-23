@@ -1,5 +1,8 @@
 # NEXUS — Modeling & Evaluation Plan
 
+> Planning document. What was actually built, and why some of these options were
+> dropped, is in `09-model-card.md`.
+
 ## 1. Baselines (transparent)
 - Statistical control limits (3-sigma per signal)
 - Exponentially weighted moving average (EWMA)

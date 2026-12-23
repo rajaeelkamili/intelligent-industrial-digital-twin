@@ -1,93 +1,61 @@
-"""CWRU bearing dataset loader/evaluator.
+"""CWRU bearing recordings: can a fault type never seen in training be detected?
 
-Expected CSV: numeric feature columns plus a ``fault`` label column holding
-either 0/1 or a class name ("normal", "healthy", "inner_race", ...). This
-evaluator fits a logistic-regression baseline on a temporal split and reports
-classification metrics on the held-out tail.
+The 40 recordings cover 9 fault types and a healthy bearing, each at 4 motor
+loads. A random split puts the same fault, at a neighbouring load, on both
+sides and always looks perfect. Here each test recording comes from a fault type and a
+load that are both absent from the training set.
 """
 
-import os
-
-import numpy as np
 import pandas as pd
+from scipy.stats import beta
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from backend.evaluation import classification_metrics, temporal_split
-
-NORMAL_LABELS = {"0", "0.0", "normal", "healthy", "baseline", "good", "no_fault"}
+METADATA = {"file", "label", "fault", "fault_type", "severity", "load"}
 
 
-def load(path):
-    if not os.path.exists(path):
-        raise FileNotFoundError(path)
-    return pd.read_csv(path)
+def interval(hits, total, confidence=0.95):
+    """Exact (Clopper-Pearson) interval of a proportion."""
+    tail = (1 - confidence) / 2
+    low = beta.ppf(tail, hits, total - hits + 1) if hits else 0.0
+    high = beta.ppf(1 - tail, hits + 1, total - hits) if hits < total else 1.0
+    return [round(float(low), 3), round(float(high), 3)]
 
 
-def _to_binary(label):
-    return 0 if str(label).strip().lower() in NORMAL_LABELS else 1
+def _rate(hits, total):
+    return {"count": int(hits), "of": int(total), "rate": round(hits / total, 3), "interval_95": interval(hits, total)}
 
 
-METADATA_COLS = {"file", "label", "severity", "fault_type"}
+def evaluate(path):
+    df = pd.read_csv(path)
+    # files of one label are listed by increasing motor load
+    df["load"] = df.groupby("label").cumcount()
+    columns = [c for c in df.columns if c not in METADATA]
+    faults = [label for label in df["label"].unique() if (df.loc[df["label"] == label, "fault"] == 1).all()]
 
+    detected = 0
+    false_alarm = {load: False for load in df["load"].unique()}
+    for label in faults:
+        for load in false_alarm:
+            train = df[(df["label"] != label) & (df["load"] != load)]
+            test = df[(df["load"] == load) & ((df["label"] == label) | (df["fault"] == 0))]
+            model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, class_weight="balanced"))
+            predicted = model.fit(train[columns], train["fault"]).predict(test[columns])
+            detected += int(predicted[(test["fault"] == 1).to_numpy()].sum())
+            # one healthy recording per load: it counts once, whatever the number of models
+            false_alarm[load] |= bool(predicted[(test["fault"] == 0).to_numpy()].any())
 
-def evaluate(path, feature_cols=None, label_col="fault"):
-    df = load(path).reset_index(drop=True)
-    if df.empty:
-        return {"error": "empty dataset", "rows": 0}
-    if label_col not in df.columns:
-        return {
-            "error": f"label column '{label_col}' missing",
-            "rows": len(df),
-            "columns": list(df.columns),
-        }
-
-    if feature_cols is None:
-        feature_cols = [
-            c
-            for c in df.select_dtypes(include=[np.number]).columns
-            if c != label_col and c not in METADATA_COLS
-        ]
-    if not feature_cols:
-        return {"error": "no numeric feature columns", "rows": len(df)}
-
-    X = df[feature_cols].astype(float).to_numpy()
-    y = np.array([_to_binary(v) for v in df[label_col]])
-    train, val, test = temporal_split(list(range(len(df))))
-
-    split_strategy = "temporal"
-    if len(set(y[train])) < 2:
-        # CWRU files are grouped by condition, so a prefix can easily be a
-        # single class. Fall back to a seeded stratified split and say so.
-        from sklearn.model_selection import train_test_split
-
-        train, test = train_test_split(
-            np.arange(len(df)), test_size=0.25, random_state=42, stratify=y
-        )
-        val = []
-        split_strategy = "stratified_fallback (temporal prefix was single-class)"
-
-    model = make_pipeline(
-        StandardScaler(),
-        LogisticRegression(max_iter=1000, class_weight="balanced"),
-    ).fit(X[train], y[train])
-    pred = model.predict(X[test])
-
+    healthy, faulty = df[df["fault"] == 0], df[df["fault"] == 1]
     return {
-        "rows": len(df),
-        "features": feature_cols,
-        "label_distribution": {"normal": int((y == 0).sum()), "fault": int((y == 1).sum())},
-        "test_distribution": {"normal": int((y[test] == 0).sum()), "fault": int((y[test] == 1).sum())},
-        "split": {
-            "strategy": split_strategy,
-            "train": len(train),
-            "validation": len(val),
-            "test": len(test),
+        "recordings": {"healthy": len(healthy), "faulty": len(faulty)},
+        "protocol": "leave one fault type and one motor load out",
+        "features": columns,
+        "faults_detected": _rate(detected, len(faulty)),
+        "false_alarms": _rate(sum(false_alarm.values()), len(healthy)),
+        "vibration_level_alone": {
+            "highest_healthy_rms": float(healthy["rms"].max()),
+            "lowest_faulty_rms": float(faulty["rms"].min()),
+            "separates_every_recording": bool(healthy["rms"].max() < faulty["rms"].min()),
         },
-        "metrics": classification_metrics(y[test], pred),
-        "provenance": (
-            "CWRU bearing CSV; standardised logistic-regression baseline fit "
-            "on the training window, scored on the held-out tail"
-        ),
     }

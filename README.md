@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/rajaeelkamili/intelligent-industrial-digital-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/rajaeelkamili/intelligent-industrial-digital-twin/actions/workflows/ci.yml)
 
-> **Status: work in progress.** Telemetry is simulated, and the models are trained on generated or public benchmark data (C-MAPSS loader included). It is a platform skeleton, not a deployed system. `backend/data/generator.py` must be present for the backend to start.
+> **Status: work in progress.** The live telemetry is simulated and the live models are trained on simulated wear. It is a demonstration platform, not a deployed system.
 
 Industrial AI · IoT · Applied Machine Learning
 
@@ -11,9 +11,10 @@ industrial asset by combining real-time IoT data, machine learning models, and
 predictive analytics. NEXUS continuously ingests telemetry, detects abnormal
 behaviour, separates anomaly detection from fault diagnosis and failure
 prediction, estimates remaining useful life with uncertainty, and turns all of
-it into maintenance and energy decisions.
+it into maintenance decisions.
 
-The reference asset is a **centrifugal pump** (rotating machinery). The live
+Four rotating machines are followed: a pump, a turbine, a compressor and a
+generator, each with its own models. The live
 telemetry in this repository is **simulated** and labelled as such. No
 real-world performance is claimed anywhere in the project.
 
@@ -26,23 +27,23 @@ real-world performance is claimed anywhere in the project.
 | Area | Module | Status |
 | --- | --- | --- |
 | Digital twin | `frontend/` + Three.js, WebSocket feed | live |
-| Telemetry simulator | `backend/simulator.py` | labelled simulated |
-| Anomaly detection | IsolationForest + PyTorch autoencoder | live |
-| Fault diagnosis | `backend/ml/fault_diagnosis.py` | live |
-| Failure prediction | RandomForest + XGBoost ensemble | live |
-| RUL + uncertainty | conformal interval | live |
+| Live state, one path for every reading | `backend/plant.py` | live |
+| Telemetry simulator | `backend/data/generator.py` | labelled simulated |
+| Anomaly detection | one detector per machine, `backend/ml/anomaly.py` | live |
+| Fault diagnosis | rules relative to each machine, `backend/ml/fault_diagnosis.py` | live |
+| Remaining life and 72 h risk | from the sensors only, `backend/ml/rul.py` | live |
 | Early warning | first causal health-index crossing, lead time in days | benchmark |
 | Sensor health | `backend/sensor_health.py` | live |
-| Recommendations | rule + risk fusion | live |
-| Energy analysis | `backend/main.py` energy endpoints | live |
+| Recommendations | `backend/services/recommender.py` | live |
+| Energy | change against the healthy level, `/api/energy` | live |
 | Scenario simulation | `/api/simulate` | live |
 | Historical replay | `backend/replay.py` | live |
 | Model registry | `backend/model_registry.py` | live |
-| Drift monitoring | PSI, `backend/drift.py` | live |
+| Drift monitoring | PSI per asset and signal, `backend/drift.py` | live |
 | Audit log | SQLite, `backend/audit.py` | live |
-| API-key security + roles | `backend/security.py` | optional |
+| Access keys and roles | `backend/security.py` | live |
 | Engineering report | `/api/report` | live |
-| Dataset benchmarks | CWRU + NASA IMS evaluators | live |
+| Results on real recordings | CWRU and NASA/IMS, `backend/datasets/` | benchmark |
 | MQTT ingestion | `backend/iot/mqtt_ingestion.py` | optional |
 | Telemetry store | in-memory + optional InfluxDB | live |
 | Event bus | optional Kafka, in-memory counters | live |
@@ -50,6 +51,22 @@ real-world performance is claimed anywhere in the project.
 | Live health index | causal rolling median + slope | live |
 | PostgreSQL audit/registry | `backend/db/pg.py` | optional |
 | Kafka / InfluxDB / PostgreSQL | `docker-compose.yml` + env | optional |
+
+## Results
+
+On simulated lives the models never saw ([full report](reports/live-models.md)):
+
+- **Sudden anomalies:** 0.2 to 2.6 % false alarms depending on the machine, and every
+  injected anomaly seen.
+- **Remaining life:** off by 68 to 92 hours on average, against 113 to 378 hours for a
+  constant answer. The model reads the sensors, never the wear hidden in the simulator.
+
+On real public recordings ([full report](reports/benchmark-report.md)):
+
+- **NASA/IMS:** the bearing that failed raised an alarm about 70 hours before the end,
+  whatever the settings tried. It is one failure, not a success rate.
+- **CWRU:** 36 of 36 faults detected on fault types absent from training, but only four
+  healthy recordings, which is too few to know the false-alarm rate.
 
 ## Quick start
 
@@ -60,7 +77,11 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open <http://127.0.0.1:8000>. The frontend is served by FastAPI — there is no
-Node build step.
+Node build step. Models are trained at startup, which takes about 15 seconds.
+
+Without a key, the API only answers to this computer. To open it to others, set
+`NEXUS_API_KEY` (and optionally `NEXUS_ENGINEER_KEY`, `NEXUS_VIEWER_KEY`): the page
+then asks for a key, and each key gives its role.
 
 ## Tests
 
@@ -73,41 +94,36 @@ python -m pytest -q
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health` | liveness + uptime |
-| `GET /api/state` | current twin snapshot |
+| `POST /api/session` | trade a key for a browser session |
+| `GET /api/security/status` | current role |
+| `GET /api/snapshot` | current state of every machine |
+| `POST /api/simulate` | what-if: a lasting change on one or all machines |
 | `GET /api/drift` | PSI + drift status |
-| `GET /api/evaluation/demo` | classification/regression metrics |
 | `GET /api/audit` | audit trail |
-| `GET /api/security/status` | API-key and roles |
 | `GET /api/report` | markdown engineering report |
-| `GET /api/benchmarks/cwru?path=...` | CWRU fault-detection baseline |
-| `GET /api/benchmarks/ims?path=...` | NASA IMS RUL baseline |
-| `GET /api/datasets/load?path=...` | generic CSV baseline |
+| `GET /api/benchmarks/cwru`, `/ims` | results on the committed real recordings |
 | `GET /api/storage/status` | store / bus / PostgreSQL status |
 | `GET /api/storage/history/{id}?limit=` | readings from the bounded store |
 | `GET /api/data-quality` | missing, duplicates, gaps, range, staleness |
 | `GET /api/health-index` | live causal health index, all assets |
 | `GET /api/health-index/{id}` | live health index + series for one asset |
 | `GET /api/sim/faults` | fault-injection rate + imputation counters |
-| `POST /api/sim/faults` | set simulated sensor-defect rate |
-| `POST /api/reset` | reset simulator (role-checked) |
+| `POST /api/sim/faults` | set simulated sensor-defect rate (engineer) |
+| `POST /api/reset` | reset simulator (admin) |
 | `WS /ws` | live telemetry stream |
 
 ## Datasets and honesty policy
 
-- `data/samples/*.csv` are **synthetic fixtures** used only to exercise the
-  pipelines. They are not the real CWRU/NASA IMS datasets.
 - `data/real/*.csv` are features derived from the real CWRU and NASA/IMS
   datasets; `data/real/provenance.json` records sources, citations, extraction
   method and SHA-256. Raw signals are not committed.
-- Real dataset instructions and licensing notes: `data/samples/README.md`.
+- To score the live models again: `python scripts/evaluate_live_models.py`.
 - To refresh the real data and rescore:
   ```bash
   python scripts/fetch_real_datasets.py --all
   python scripts/prepare_real_datasets.py
   python scripts/run_benchmarks.py
   ```
-  The generated report (`reports/benchmark-report.md`) records the exact file,
-  split strategy, metrics, provenance, and limitations.
 - Simulated and real data are never mixed without explicit labelling.
 - No result from this repository should be presented as validated field
   performance without an approved pilot.
@@ -124,6 +140,7 @@ python -m pytest -q
 - `docs/09-model-card.md`
 - `docs/10-security-threat-model.md`
 - `docs/11-deployment.md`
+- `reports/live-models.md`
 - `reports/benchmark-report.md`
 
 ## Docker

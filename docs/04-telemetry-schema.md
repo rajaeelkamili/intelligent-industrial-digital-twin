@@ -1,5 +1,8 @@
 # NEXUS — Telemetry & Equipment Schema
 
+> Target schema for a real pilot. The message accepted today is simpler: see
+> "Real readings over MQTT" in `08-operations.md`.
+
 ## 1. Telemetry Record (JSON)
 ```json
 {

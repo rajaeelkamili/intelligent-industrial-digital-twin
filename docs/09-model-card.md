@@ -2,28 +2,28 @@
 
 ## 1. Scope
 
-NEXUS models operate on a **simulated** centrifugal-pump telemetry stream and,
-separately, on two public bearing datasets used only for methodology
+NEXUS models follow four **simulated** rotating machines. The methods are also
+tested, separately, on two public bearing datasets used only for methodology
 benchmarks. They are decision-support components, not certified safety systems.
 
 ## 2. Components
 
 | Model | Type | Input | Output | Status |
 | --- | --- | --- | --- | --- |
-| Anomaly detector | IsolationForest (normal data only) | temperature, vibration, pressure, energy | anomaly flag + score | trained at startup on synthetic normal data |
-| Autoencoder | PyTorch MLP (4→8→2→8→4) | same 4 signals | reconstruction error | trained at startup, if torch present |
-| Failure classifier | RandomForest + XGBoost ensemble | same 4 signals | failure probability | trained on synthetic labels (`t > 78 or v > 4.0`) |
-| RUL (live) | Linear regression on degradation | degradation index | RUL hours + conformal interval | synthetic degradation curve |
-| Fault diagnosis | Rule-based | 4 signals + anomaly score | ranked fault hypotheses | deterministic |
+| Anomaly detector, one per machine | Mahalanobis distance to the machine's own recent level | 4 signals, last 150 readings | score, 1 = alert; signal that moved | calibrated at startup |
+| Remaining life, one per machine | Gradient boosting, forced to fall when a signal rises | low quantiles of temperature and vibration, last 300 readings | hours + margin | trained at startup on simulated lives |
+| 72 h failure risk, one per machine | Logistic calibration of the remaining life | estimated hours | probability | fitted on separate simulated lives |
+| Drift (live) | PSI per asset and signal, 240-reading window | 4 signals | ok / warning / drift | baseline and thresholds from healthy simulated telemetry |
+| Fault diagnosis | Rules, in deviations from the healthy level of each machine | 4 signals | plausible failure modes | deterministic |
 | Health index (live) | Causal rolling median + slope | vibration | 0..∞ normalised index + status | heuristic thresholds |
-| CWRU benchmark | Standardised logistic regression | time-domain + FFT band features | fault / normal | real CWRU recordings |
-| IMS benchmark | Linear regression on causal health index + slope, log target | derived features | RUL | real IMS Set 2 recordings |
+| CWRU benchmark | Standardised logistic regression | time-domain + FFT band features | fault / normal | real recordings |
+| IMS benchmark | Alarm on the causal vibration index | RMS | hours of warning | real recordings |
 
 ## 3. Training data
 
 - **Live models**: simulator only. Every reading carries `simulated: true`.
-  Labels are rule-generated, so failure probabilities measure consistency with
-  the simulator's rules, not real failure physics.
+  End of life is the moment wear alone pushes a signal past its limit (78 °C or
+  4.0 mm/s). The wear itself is hidden from the models and from the API.
 - **CWRU**: 40 recordings, 4 normal and 36 faulty (inner race, ball, outer race
   at 0.007/0.014/0.021 in). One row per recording. Source and extraction are in
   `data/real/provenance.json`.
@@ -34,35 +34,40 @@ benchmarks. They are decision-support components, not certified safety systems.
 
 ## 4. Evaluation
 
-Protocol: temporal split, metrics computed on the held-out tail. Full details in
-`reports/benchmark-report.md`.
+Live models, on simulated lives used neither for training nor for calibration:
+`reports/live-models.md`. Real recordings: `reports/benchmark-report.md`. Both
+files are written by the scripts named in their first lines, and every result is
+given next to a trivial alternative.
 
-| Benchmark | Model | Result |
-| --- | --- | --- |
-| CWRU fault detection | standardised logistic regression, class-balanced | precision 1.000, recall 1.000, F1 1.000, false-alarm rate 0.000 |
-| IMS RUL | causal health index + slope, log target | RMSE 331.0, MAE 289.4, skill 0.399 vs naive mean |
-| IMS RUL | raw-feature linear (comparison) | RMSE 940.8, MAE 811.4, skill -0.709 |
-| IMS early warning | first causal health-index crossing, 99th percentile of train | alarm 2.14 days before end of run (bearing 1, documented failure) |
+### What was removed, and why
 
-The CWRU split falls back to stratified sampling because recordings are grouped
-by condition; this is reported, not hidden. The perfect small-sample score is
-not a field claim. The IMS result uses a 70/10/20 chronological split and
-predictions clipped to the training RUL range.
+- **Global anomaly model** (one IsolationForest for four machines): it flagged 95 % of
+  the turbine's normal readings.
+- **Failure classifier** (RandomForest + XGBoost): it was trained on the rule
+  "above 78 °C or 4 mm/s" and agreed with that rule more than 99 % of the time. It
+  predicted nothing in advance.
+- **Autoencoder**: its error was computed and never used.
+- **Remaining life from the wear index**: the index only exists inside the simulator. A
+  real machine, which cannot send it, always looked new.
+- **IMS remaining-life score**: worse than repeating the last value seen in training
+  (RMSE 331 against 209).
 
 ## 5. Known limitations
 
-- Live failure probabilities are only as meaningful as the simulator's rules.
+- Live estimates are only as meaningful as the simulator's wear. Nothing here is
+  validated on real equipment.
 - Only 4 normal CWRU recordings are used; the normal class is under-represented.
-- IMS RUL resolution is coarse (every 14th recording) and sampled files may
-  miss short precursor events.
-- IMS lead time is evaluated only for bearing 1, the documented failure in Set
-  2; the other bearings have no ground-truth failure time, so no lead-time or
-  false-alarm claim is made for them.
+- IMS recordings are sampled (every 14th), so short precursor events may be missed.
+- IMS has one documented failure. The other three bearings also raise an alarm later,
+  and nothing tells whether those are false.
 - Health-index thresholds (1.15, 1.50) are heuristics to calibrate per asset.
-- No vibration spectral features (FFT, envelope) are used yet.
-- No domain adaptation, no concept-drift retraining loop, no certified
-  uncertainty calibration for the live failure classifier.
-- Conformal intervals for live RUL are computed from synthetic residuals.
+- No domain adaptation and no scheduled retraining.
+- Live RUL covers wear only. One reading stands for one hour: a plant that sends
+  readings at another pace needs a model trained at that pace.
+- A passing spike above a limit raises an alert but does not shorten the remaining
+  life. A signal that stays above its limit for 100 readings ends it.
+- The drift thresholds are tuned on the simulator. Wear itself is reported as
+  drift, because the reference is a healthy plant.
 
 ## 6. Intended use
 

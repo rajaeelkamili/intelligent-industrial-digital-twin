@@ -1,7 +1,5 @@
 """Historical replay controller."""
 
-import time
-
 
 class ReplayController:
     def __init__(self, history):
