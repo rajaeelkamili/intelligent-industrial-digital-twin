@@ -8,7 +8,7 @@ NEXUS is a layered industrial intelligence platform:
 4. **Storage Layer** — InfluxDB (time-series telemetry), PostgreSQL (metadata, models, audit).
 5. **Analytics Layer** — baselines, ML models (anomaly, fault diagnosis, RUL), energy analytics, simulation.
 6. **Decision Layer** — recommendations, uncertainty, human approval.
-7. **Presentation Layer** — React/TS dashboard, Three.js digital twin, APIs.
+7. **Presentation Layer** — plain JavaScript interface (rotors and stops), APIs.
 
 ## 2. Services (separated)
 - `ingestion-service` (MQTT + REST)

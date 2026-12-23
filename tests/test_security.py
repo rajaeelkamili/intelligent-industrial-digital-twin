@@ -41,7 +41,7 @@ def test_permissions(client, access, role, read, simulate, reset):
     access.keys = KEYS
     assert call(client, "GET", "/api/snapshot", role) == read
     assert call(client, "POST", "/api/scenarios/overheat/run", role) == simulate
-    assert call(client, "POST", "/api/replay/reset", role) == simulate
+    assert call(client, "POST", "/api/stops/suggest", role) == simulate
     assert call(client, "POST", "/api/reset", role) == reset
 
 
@@ -67,7 +67,7 @@ def test_another_site_cannot_act_or_listen(client):
         pass
     with client.websocket_connect("ws://localhost/ws") as ws:
         assert ws.receive_json()["type"] == "snapshot"
-    assert client.post("/api/replay/reset", headers={"Origin": "http://localhost"}).status_code == 200
+    assert client.post("/api/scenarios/overheat/run", headers={"Origin": "http://localhost"}).status_code == 200
     assert "access-control-allow-origin" not in client.get("/api/snapshot", headers=evil).headers
 
 

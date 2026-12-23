@@ -15,7 +15,7 @@ from backend.drift import DriftMonitor
 from backend.imputation import Imputer
 from backend.ml.fault_diagnosis import diagnose
 from backend.ml.models import ModelManager, as_rows
-from backend.replay import ReplayController
+from backend.planning import RESERVE_HOURS, suggest
 from backend.sensor_health import SensorHealthMonitor
 from backend.services.recommender import priority, recommend
 
@@ -36,7 +36,9 @@ class Plant:
         self.alerts = deque(maxlen=100)
         self.history = {e: deque(maxlen=HISTORY) for e in EQUIPMENT}
         self.raw_history = {e: deque(maxlen=HISTORY) for e in EQUIPMENT}
-        self.replay = ReplayController(self.history)
+        self.trace = {e: deque(maxlen=HISTORY) for e in EQUIPMENT}
+        self.hours = dict.fromkeys(EQUIPMENT, 0)  # one reading stands for one hour
+        self.stops = {}  # machine -> hour of its planned stop
         self.state = {}
         self.last_real = {}
 
@@ -47,6 +49,7 @@ class Plant:
     # ---------- readings ----------
     def tick(self):
         """One step of the simulator, for the machines that send nothing real."""
+        self._run_due_stops()
         now = time.time()
         for e, reading in self.simulator.tick().items():
             if now - self.last_real.get(e, 0.0) < REAL_TIMEOUT:
@@ -66,6 +69,7 @@ class Plant:
 
     def _ingest(self, reading):
         e = reading["equipment_id"]
+        self.hours[e] += 1
         self.raw_history[e].append(dict(reading))
         self.store.write(reading)
         if any(reading[s] is None for s in SIGNALS) and not self.history[e]:
@@ -76,10 +80,16 @@ class Plant:
         signals = {s: reading[s] for s in SIGNALS}
         self.sensors.update(e, signals)
         prediction = self.models.assess(e, self.history[e])
+        diagnosis = self._diagnose(e, self.history[e])
+        self.trace[e].append([
+            *signals.values(), prediction["remaining_useful_life_hours"], prediction["failure_probability"]
+        ])
         self.state[e] = {
+            "recent_hours": len(self.trace[e]),
             "reading": reading,
             "prediction": prediction,
-            "diagnosis": self._diagnose(e, self.history[e]),
+            "diagnosis": diagnosis,
+            "recommendations": recommend(prediction, diagnosis),
             "sensor_health": self.sensors.assess(e, signals),
         }
         self._alert(e, prediction)
@@ -107,6 +117,8 @@ class Plant:
     def _forget(self, e):
         self.history[e].clear()
         self.raw_history[e].clear()
+        self.trace[e].clear()
+        self.drift.forget(e)
         self.state.pop(e, None)
         self.gate.forget(e)
 
@@ -115,12 +127,40 @@ class Plant:
         for e in EQUIPMENT:
             self._forget(e)
         self.last_real.clear()
+        self.stops.clear()
         self.imputer.clear()
         self.sensors.history.clear()
         self.drift.reset()
         self.store.clear()
         self.alerts.clear()
         self.gate.clear()
+
+    # ---------- stops ----------
+    def plan_stop(self, e, in_hours):
+        self.stops[e] = self.hours[e] + in_hours
+
+    def cancel_stop(self, e):
+        self.stops.pop(e, None)
+
+    def planned_stops(self):
+        """Hours left before each planned stop."""
+        return {e: max(at - self.hours[e], 0) for e, at in self.stops.items()}
+
+    def suggested_stops(self):
+        """One stop per machine whose life is known, ahead of the low end of its interval."""
+        intervals = {e: s["prediction"]["rul_interval"] for e, s in self.state.items()}
+        return suggest({e: max(interval[0] - RESERVE_HOURS, 0) for e, interval in intervals.items() if interval})
+
+    def _run_due_stops(self):
+        for e in [e for e, at in self.stops.items() if self.hours[e] >= at]:
+            del self.stops[e]
+            if self.source(e) == "mqtt":  # only people can repair a real machine
+                kind, message = "STOP_DUE", "the planned stop is due"
+            else:
+                self.simulator.repair(e)
+                self._forget(e)
+                kind, message = "REPAIRED", "maintenance done, a new life starts"
+            self.alerts.appendleft({"ts": time.time(), "equipment_id": e, "type": kind, "message": f"{e}: {message}"})
 
     # ---------- questions ----------
     def snapshot(self):
@@ -130,8 +170,7 @@ class Plant:
         return "mqtt" if e in self.last_real else "simulator"
 
     def recommendations(self, e):
-        state = self.state.get(e)
-        return recommend(state["prediction"], state["diagnosis"]) if state else []
+        return (self.state.get(e) or {}).get("recommendations", [])
 
     def what_if(self, e, shift):
         """The machine as it would be if every signal had moved for good. Nothing is changed."""

@@ -108,6 +108,12 @@ class TelemetryGenerator:
             reading["quality_fault"] = f"out_of_range:{field}"
         return reading
 
+    def repair(self, equipment_id):
+        """Maintenance: the machine starts a new life."""
+        self.state[equipment_id] = dict(BASELINES[equipment_id])
+        self.degradation[equipment_id] = 0.0
+        self.anomaly_flags[equipment_id] = False
+
     def reset(self):
         self.state = {e: dict(BASELINES[e]) for e in EQUIPMENT}
         self.degradation = {e: 0.0 for e in EQUIPMENT}
