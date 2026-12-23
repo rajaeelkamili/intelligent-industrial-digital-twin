@@ -622,8 +622,12 @@ function connect() {
       alertCountEl.style.color = alerts > 0 ? "var(--warn)" : "var(--text)";
       if (msg.data && msg.drift) {
         const dp = document.getElementById("driftPill");
-        dp.textContent = `${msg.drift.status.toUpperCase()} · PSI ${Number(msg.drift.psi).toFixed(2)}`;
-        dp.style.color = msg.drift.status === "ok" ? "var(--ok)" : (msg.drift.status === "warning" ? "var(--warn)" : "var(--danger)");
+        const d = msg.drift;
+        dp.textContent = d.status === "collecting"
+          ? `COLLECTING ${d.collected}/${d.window}`
+          : `${d.status.toUpperCase()} · PSI ${Number(d.psi).toFixed(2)}`;
+        dp.title = d.signal ? `Largest shift: ${d.equipment_id}, ${d.signal}` : "";
+        dp.style.color = d.status === "ok" ? "var(--ok)" : (d.status === "warning" || d.status === "collecting" ? "var(--warn)" : "var(--danger)");
       }
       if (Date.now() - lastRecsAt > 5000) {
         lastRecsAt = Date.now();

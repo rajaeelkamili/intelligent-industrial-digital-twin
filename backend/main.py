@@ -24,10 +24,15 @@ from backend.config import (
     NEXUS_STORE_MAXLEN,
     NEXUS_EVENT_BUS,
 )
-from backend.data.generator import TelemetryGenerator, EQUIPMENT
+from backend.data.generator import (
+    EQUIPMENT,
+    TEMPERATURE_LIMIT,
+    VIBRATION_LIMIT,
+    TelemetryGenerator,
+    healthy_readings,
+)
 from backend.ml.models import ModelManager
 from backend.ml.fault_diagnosis import diagnose
-from backend.ml.uncertainty import conformal_interval
 from backend.sensor_health import SensorHealthMonitor
 from backend.replay import ReplayController
 from backend.model_registry import register_model, list_models
@@ -93,8 +98,14 @@ SCENARIOS = {
 def compute_predictions(reading):
     is_anom, score, ae_err = models.anomaly_score(reading)
     fp = models.failure_probability(reading)
-    rul = models.rul(reading.get("degradation", 0.0))
-    lo, hi = conformal_interval(rul, models.rul_residuals)
+    equipment_id = reading["equipment_id"]
+    rul = models.rul(equipment_id, reading.get("degradation", 0.0))
+    margin = models.rul_margin(equipment_id)
+    lo, hi = max(rul - margin, 0.0), rul + margin
+    # End of life means crossing an operating limit: past one, no life is left.
+    limit_exceeded = reading["temperature"] > TEMPERATURE_LIMIT or reading["vibration"] > VIBRATION_LIMIT
+    if limit_exceeded:
+        rul = lo = hi = 0.0
     return {
         "equipment_id": reading["equipment_id"],
         "is_anomaly": is_anom,
@@ -102,6 +113,7 @@ def compute_predictions(reading):
         "autoencoder_error": ae_err,
         "failure_probability": round(fp, 4),
         "remaining_useful_life_hours": round(rul, 1),
+        "limit_exceeded": limit_exceeded,
         "rul_interval": [round(lo, 1), round(hi, 1)],
         "degradation": reading.get("degradation", 0.0),
     }
@@ -119,6 +131,7 @@ async def broadcast(payload):
 
 
 async def loop():
+    last_drift_status = None
     while True:
         tick = gen.tick()
         snapshot = {}
@@ -129,6 +142,7 @@ async def loop():
             r = imputer.impute(r)
             history[e].append(r)
             latest[e] = r
+            drift.update(e, r)
             sensor_health.update(e, {"temperature": r.get("temperature"), "vibration": r.get("vibration"), "pressure": r.get("pressure"), "energy": r.get("energy")})
             pred = compute_predictions(r)
             predictions[e] = pred
@@ -146,10 +160,11 @@ async def loop():
                     alerts.appendleft(a)
                     new_alerts.append(a)
         # drift check
-        feats = [[r.get("temperature", 0), r.get("vibration", 0), r.get("pressure", 0), r.get("energy", 0)] for r in [latest[e] for e in EQUIPMENT]]
-        drift_result = drift.check(feats)
-        if drift_result["status"] in ("warning", "drift"):
+        drift_result = drift.check()
+        # log status changes only, not every second
+        if drift_result["status"] != last_drift_status and drift_result["status"] in ("warning", "drift"):
             log("system", "drift_detected", "plant", drift_result)
+        last_drift_status = drift_result["status"]
         payload = {"type": "tick", "data": snapshot, "ts": time.time(), "alerts": new_alerts, "drift": drift_result}
         bus.publish({"type": "tick", "ts": payload["ts"], "data": snapshot, "alerts": new_alerts})
         await broadcast(payload)
@@ -162,10 +177,8 @@ async def lifespan(app: FastAPI):
     register_model("anomaly_iforest", "1.0", "production", {"type": "isolation_forest"})
     register_model("failure_ensemble", "1.0", "production", {"rf": True, "xgb": models.capabilities()["xgboost"]})
     register_model("rul_linear", "1.0", "staging", {})
-    # drift baseline from normal features
-    import numpy as np
-    base = np.array([[65, 2.5, 5.0, 22]] * 100)
-    drift.set_baseline(base)
+    # drift baseline and thresholds from healthy (wear-free) simulated telemetry
+    drift.fit(healthy_readings(seed=1, ticks=6000), healthy_readings(seed=2, ticks=12000))
 
     def _on_reading(payload):
         try:
@@ -199,6 +212,7 @@ async def lifespan(app: FastAPI):
             cleaned = imputer.impute(r)
             history[e].append(cleaned)
             latest[e] = cleaned
+            drift.update(e, cleaned)
             predictions[e] = compute_predictions(cleaned)
     task = asyncio.create_task(loop())
     yield
@@ -437,8 +451,7 @@ def cmapss_run(path: str):
 
 @app.get("/api/drift")
 def get_drift():
-    feats = [[latest[e].get("temperature", 0), latest[e].get("vibration", 0), latest[e].get("pressure", 0), latest[e].get("energy", 0)] for e in EQUIPMENT if latest.get(e)]
-    return drift.check(feats)
+    return drift.check()
 
 
 @app.get("/api/audit")
@@ -486,7 +499,7 @@ def get_report():
         if vals:
             import statistics
             energy[e] = {"mean": round(statistics.mean(vals), 2), "peak": round(max(vals), 2)}
-    drift_result = drift.check([[latest[e].get("temperature",0),latest[e].get("vibration",0),latest[e].get("pressure",0),latest[e].get("energy",0)] for e in EQUIPMENT if latest.get(e)])
+    drift_result = drift.check()
     rep = generate_report(snap, predictions, list(alerts), drift_result, mlist, energy)
     return {"report": rep}
 
@@ -530,6 +543,7 @@ def reset(request: Request = None):
         history[e].clear()
         raw_history[e].clear()
     imputer.clear()
+    drift.reset()
     store.clear()
     alerts.clear()
     alert_gate.clear()

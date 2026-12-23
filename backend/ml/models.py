@@ -2,8 +2,8 @@
 
 import numpy as np
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
-from sklearn.linear_model import LinearRegression
-from backend.data.generator import EQUIPMENT
+from backend.data.generator import TEMPERATURE_LIMIT, VIBRATION_LIMIT
+from backend.ml.rul import RulEstimator
 
 try:
     import xgboost as xgb
@@ -37,8 +37,7 @@ class ModelManager:
         self.failure_model = RandomForestClassifier(n_estimators=80, random_state=42)
         self.xgb_model = None
         self.autoencoder = None
-        self.rul_models = {e: LinearRegression() for e in EQUIPMENT}
-        self.rul_residuals = []
+        self.rul_estimator = RulEstimator()
         self.trained = False
 
     def train(self):
@@ -51,7 +50,7 @@ class ModelManager:
             p = rng.normal(5.0, 0.8)
             e = rng.normal(22, 6)
             X.append([t, v, p, e])
-            y.append(1 if (t > 78 or v > 4.0) else 0)
+            y.append(1 if (t > TEMPERATURE_LIMIT or v > VIBRATION_LIMIT) else 0)
         X = np.array(X); y = np.array(y)
         normal = X[(y == 0)]
         self.anomaly_model.fit(normal)
@@ -69,11 +68,7 @@ class ModelManager:
                 loss = nn.MSELoss()(rec, Xt)
                 loss.backward()
                 opt.step()
-        for eq in EQUIPMENT:
-            deg = np.linspace(0, 1, 50).reshape(-1, 1)
-            rul = 1000 - deg.flatten() * 1000
-            self.rul_models[eq].fit(deg, rul)
-        self.rul_residuals = list(np.abs(np.random.default_rng(1).normal(0, 30, 50)))
+        self.rul_estimator.fit()
         self.trained = True
 
     def _x(self, reading):
@@ -100,9 +95,11 @@ class ModelManager:
             xgb_p = float(self.xgb_model.predict_proba(x)[0][1])
         return round((rf_p + xgb_p) / 2.0, 4)
 
-    def rul(self, degradation):
-        d = np.array([[degradation]])
-        return float(self.rul_models["Pump-A"].predict(d)[0])
+    def rul(self, equipment_id, degradation):
+        return self.rul_estimator.predict(equipment_id, degradation)
+
+    def rul_margin(self, equipment_id):
+        return self.rul_estimator.margins[equipment_id]
 
     def capabilities(self):
         return {"xgboost": HAS_XGB, "torch": HAS_TORCH}

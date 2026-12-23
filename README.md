@@ -30,7 +30,7 @@ real-world performance is claimed anywhere in the project.
 | Anomaly detection | IsolationForest + PyTorch autoencoder | live |
 | Fault diagnosis | `backend/ml/fault_diagnosis.py` | live |
 | Failure prediction | RandomForest + XGBoost ensemble | live |
-| RUL + uncertainty | conformal interval | live |
+| RUL + uncertainty | `backend/ml/rul.py`, simulated run-to-failure lives | live |
 | Early warning | first causal health-index crossing, lead time in days | benchmark |
 | Sensor health | `backend/sensor_health.py` | live |
 | Recommendations | rule + risk fusion | live |
@@ -38,7 +38,7 @@ real-world performance is claimed anywhere in the project.
 | Scenario simulation | `/api/simulate` | live |
 | Historical replay | `backend/replay.py` | live |
 | Model registry | `backend/model_registry.py` | live |
-| Drift monitoring | PSI, `backend/drift.py` | live |
+| Drift monitoring | PSI per asset and signal, `backend/drift.py` | live |
 | Audit log | SQLite, `backend/audit.py` | live |
 | API-key security + roles | `backend/security.py` | optional |
 | Engineering report | `/api/report` | live |

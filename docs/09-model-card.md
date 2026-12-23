@@ -13,7 +13,8 @@ benchmarks. They are decision-support components, not certified safety systems.
 | Anomaly detector | IsolationForest (normal data only) | temperature, vibration, pressure, energy | anomaly flag + score | trained at startup on synthetic normal data |
 | Autoencoder | PyTorch MLP (4→8→2→8→4) | same 4 signals | reconstruction error | trained at startup, if torch present |
 | Failure classifier | RandomForest + XGBoost ensemble | same 4 signals | failure probability | trained on synthetic labels (`t > 78 or v > 4.0`) |
-| RUL (live) | Linear regression on degradation | degradation index | RUL hours + conformal interval | synthetic degradation curve |
+| RUL (live) | Linear regression per asset | degradation index | RUL hours + error margin | trained at startup on simulated run-to-failure lives |
+| Drift (live) | PSI per asset and signal, 240-reading window | 4 signals | ok / warning / drift | baseline and thresholds from healthy simulated telemetry |
 | Fault diagnosis | Rule-based | 4 signals + anomaly score | ranked fault hypotheses | deterministic |
 | Health index (live) | Causal rolling median + slope | vibration | 0..∞ normalised index + status | heuristic thresholds |
 | CWRU benchmark | Standardised logistic regression | time-domain + FFT band features | fault / normal | real CWRU recordings |
@@ -62,7 +63,15 @@ predictions clipped to the training RUL range.
 - No vibration spectral features (FFT, envelope) are used yet.
 - No domain adaptation, no concept-drift retraining loop, no certified
   uncertainty calibration for the live failure classifier.
-- Conformal intervals for live RUL are computed from synthetic residuals.
+- Live RUL covers wear only and is learned from the simulator, where one tick
+  stands for one hour of wear. End of life is the crossing of the same limits
+  that label a failure (78 °C or 4.0 mm/s). When a reading is past a limit, RUL
+  is reported as 0, so a transient spike lowers it to 0 until the signal recovers.
+- The live RUL margin covered 93 to 97 % of points, depending on the asset, on
+  200 simulated lives not used for fitting or calibration. This says nothing
+  about real equipment.
+- The drift thresholds are tuned on the simulator. Wear itself is reported as
+  drift, because the reference is a healthy plant.
 
 ## 6. Intended use
 

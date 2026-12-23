@@ -19,15 +19,22 @@ BASELINES = {
     "Generator-D": {"temperature": 66.0, "vibration": 1.9, "pressure": 3.9, "energy": 35.0},
 }
 
+# Operating limits: beyond them, an asset is considered failed.
+TEMPERATURE_LIMIT = 78.0
+VIBRATION_LIMIT = 4.0
+
 
 class TelemetryGenerator:
-    def __init__(self, fault_rate=0.0):
+    def __init__(self, fault_rate=0.0, seed=42, anomaly_rate=0.015, wear_rate=0.0002):
+        """``wear_rate`` is the largest degradation step per tick; 0 keeps assets healthy."""
+        self.anomaly_rate = anomaly_rate
+        self.wear_rate = wear_rate
         self.fault_rate = max(0.0, min(1.0, float(fault_rate)))
         self.state = {e: dict(BASELINES[e]) for e in EQUIPMENT}
         self.degradation = {e: 0.0 for e in EQUIPMENT}
         self.anomaly_flags = {e: False for e in EQUIPMENT}
         self.last_ts = {e: None for e in EQUIPMENT}
-        self.rng = random.Random(42)
+        self.rng = random.Random(seed)
 
     def set_fault_rate(self, rate):
         self.fault_rate = max(0.0, min(1.0, float(rate)))
@@ -45,12 +52,12 @@ class TelemetryGenerator:
             s["energy"] += (b["energy"] - s["energy"]) * 0.05 + self.rng.uniform(-0.3, 0.3)
 
             # slow degradation
-            self.degradation[e] = min(1.0, self.degradation[e] + self.rng.uniform(0.0, 0.002))
+            self.degradation[e] = min(1.0, self.degradation[e] + self.rng.uniform(0.0, self.wear_rate))
             s["temperature"] += self.degradation[e] * 4.0
             s["vibration"] += self.degradation[e] * 0.6
 
             # random anomaly injection
-            if self.rng.random() < 0.015:
+            if self.rng.random() < self.anomaly_rate:
                 self.anomaly_flags[e] = True
                 s["temperature"] += self.rng.uniform(8, 15)
                 s["vibration"] += self.rng.uniform(1.5, 3.0)
@@ -97,3 +104,13 @@ class TelemetryGenerator:
         self.degradation = {e: 0.0 for e in EQUIPMENT}
         self.anomaly_flags = {e: False for e in EQUIPMENT}
         self.last_ts = {e: None for e in EQUIPMENT}
+
+
+def healthy_readings(seed, ticks):
+    """Wear-free telemetry, including the usual transient anomalies, for each asset."""
+    gen = TelemetryGenerator(seed=seed, wear_rate=0.0)
+    out = {e: [] for e in EQUIPMENT}
+    for _ in range(ticks):
+        for e, reading in gen.tick().items():
+            out[e].append(reading)
+    return out
