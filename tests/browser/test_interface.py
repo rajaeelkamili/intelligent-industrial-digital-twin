@@ -108,13 +108,14 @@ def test_accessible_and_nothing_cut_off(page, server, width, height):
 def test_motion_can_be_stopped(page, server):
     open_plant(page, server)
     spin = page.locator(".rotor .spin").first
-    before = spin.get_attribute("transform")
-    page.wait_for_timeout(300)
-    assert spin.get_attribute("transform") != before
+    expect(spin).to_have_attribute("transform", re.compile("rotate"))
+    expect(spin).not_to_have_attribute("transform", spin.get_attribute("transform"))
     page.get_by_role("button", name="Freeze motion").click()
-    page.wait_for_timeout(100)
+    # let the frame being drawn finish, then watch several more
+    frames = "n => new Promise(done => { const next = () => n-- ? requestAnimationFrame(next) : done(); next(); })"
+    page.evaluate(frames, 2)
     before = spin.get_attribute("transform")
-    page.wait_for_timeout(300)
+    page.evaluate(frames, 10)
     assert spin.get_attribute("transform") == before
 
 
